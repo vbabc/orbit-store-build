@@ -14,6 +14,7 @@ pacbrew="$cache/ps5-payload-dev-v0.40.2.tar.gz"
 archive_sha=1e837ce8c8dff2d0b72f9642a7685da089cb87e560c8f39cfec15f39812ca5d0
 pacbrew_sha=a85f65de418a8e6a898c6c3e3c870d50fff7618a200e4dd59ea9692af6ecec4d
 patch="$root/patches/phase-1-2.patch"
+source_patch="$root/patches/configurable-catalogue.patch"
 version_patch="$root/patches/catalogue-build-version.patch"
 catalogue_overlay="$root/catalogue/refresh.json"
 
@@ -36,12 +37,14 @@ tar -xzf "$patched_source" -C "$work"
 cd "$work/$upstream"
 git apply --check "$patch"
 git apply "$patch"
+git apply --check "$source_patch"
+git apply "$source_patch"
 git apply --check "$version_patch"
 git apply "$version_patch"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -55,6 +58,7 @@ manifest["upstreamSourceBundleSha256"] = sys.argv[3]
 manifest["phasePatchSha256"] = hashlib.sha256(Path(sys.argv[4]).read_bytes()).hexdigest()
 manifest["catalogueOverlaySha256"] = hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest()
 manifest["buildVersionPatchSha256"] = hashlib.sha256(Path(sys.argv[6]).read_bytes()).hexdigest()
+manifest["catalogueSourcePatchSha256"] = hashlib.sha256(Path(sys.argv[7]).read_bytes()).hexdigest()
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]
 content_version = json.loads(Path("app/sce_sys/param.json").read_text())["contentVersion"]
@@ -89,6 +93,8 @@ echo '::group::Build the PS5 service'
 docker build -f tools/Dockerfile.sdk -t orbit-sdk:0.43 .
 docker build -t orbit-build:0.1 .
 docker run --rm -v "$PWD:/work" orbit-build:0.1 -j3 payload
+docker run --rm --network none -v "$PWD:/work" -v "$root/ci:/ci:ro" --entrypoint bash orbit-build:0.1 \
+  -c 'make -j3 build/orbit-test && PYTHONPATH=tools python3 -B /ci/test-catalogue-source.py'
 echo '::endgroup::'
 
 echo '::group::Test the native app'

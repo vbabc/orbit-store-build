@@ -3,6 +3,8 @@ name: Build Orbit Store
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'feeds/**'
   workflow_dispatch:
 
 permissions:

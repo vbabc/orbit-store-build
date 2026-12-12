@@ -1,0 +1,356 @@
+diff --git a/backend/api.c b/backend/api.c
+index 774a53e..8a6f647 100644
+--- a/backend/api.c
++++ b/backend/api.c
+@@ -607,7 +607,7 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
+         return json_response(c, 200, o);
+     }
+     if (get && !strcmp(url, "/api/v1/catalog/updates"))
+-        return json_response(c, 200, catalog_status());
++        return json_response(c, 200, catalog_status(authorized(c)));
+     if (get && (!strcmp(url, "/api/v1/catalog") || !strcmp(url, "/api/v1/addons")))
+         return catalog_response(c, !strcmp(url, "/api/v1/addons"));
+     if (get && !strcmp(url, "/api/v1/sources")) {
+@@ -1149,11 +1149,15 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
+         }
+         if (post && !strcmp(url, "/api/v1/catalog/updates")) {
+             char e[256] = {0};
+-            int code =
+-                !strcmp(json_text(input, "action"), "refresh") ? catalog_refresh(e, sizeof e) : 400;
++            const char *action = json_text(input, "action");
++            const cJSON *source = cJSON_GetObjectItemCaseSensitive(input, "url");
++            int code = 400;
++            if (!strcmp(action, "refresh")) code = catalog_refresh(e, sizeof e);
++            else if (!strcmp(action, "set-source") && cJSON_IsString(source))
++                code = catalog_set_source(source->valuestring, e, sizeof e);
+             cJSON_Delete(input);
+-            return code == 202 ? json_response(c, 202, catalog_status())
+-                               : error(c, (unsigned)code, *e ? e : "Expected refresh action.");
++            return code == 202 ? json_response(c, 202, catalog_status(true))
++                               : error(c, (unsigned)code, *e ? e : "Expected refresh or a catalogue URL.");
+         }
+         if (get && !strcmp(url, "/api/v1/updates"))
+             return json_response(c, 200, updates_status());
+diff --git a/backend/catalog.c b/backend/catalog.c
+index 946ffd2..e20af9f 100644
+--- a/backend/catalog.c
++++ b/backend/catalog.c
+@@ -1,4 +1,4 @@
+-/* A fixed metadata feed updates the catalogue independently of the application ELF. */
++/* A metadata feed updates the catalogue independently of the application ELF. */
+ #include "catalog.h"
+ #include "catalog_crypto.h"
+ #include "catalog_view.h"
+@@ -24,6 +24,8 @@
+ #define CATALOG_FEED_VERSION 8
+ #define CATALOG_LIMIT (CATALOG_SEAL_LIMIT + CATALOG_SEAL_OVERHEAD)
+ #define CHECK_INTERVAL (6 * 60 * 60)
++#define SOURCE_FILE "catalogue-source.txt"
++#define SOURCE_TEMP "catalogue-source.tmp"
+ static struct {
+     pthread_cond_t changed;
+     pthread_t thread;
+@@ -31,6 +33,7 @@ static struct {
+     unsigned feed_version;
+     time_t checked, updated, check_after, next_check;
+     char error[256];
++    char source[sizeof ((Release *)0)->url];
+ } refresh = {.changed = PTHREAD_COND_INITIALIZER}; /* Protected by orbit.mutex. */
+ 
+ /* Feed generations have different compatible rows at the same global revision.
+@@ -433,15 +436,15 @@ int catalog_init(void) {
+     catalog_replaced_locked(); /* Startup: no other thread runs yet. */
+     return 0;
+ }
+-static int save_cache(const char *data, size_t length) {
+-    int fd = openat(orbit.state_fd, "catalogue.tmp", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
++static int save_catalogue_file(const char *name, const char *temporary, const char *data, size_t length) {
++    int fd = openat(orbit.state_fd, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+     if (fd < 0 && errno == EEXIST) {
+         /* Remove only a leftover temporary regular file from our own interrupted write. */
+         struct stat st;
+-        if (fstatat(orbit.state_fd, "catalogue.tmp", &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
+-            unlinkat(orbit.state_fd, "catalogue.tmp", 0))
++        if (fstatat(orbit.state_fd, temporary, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
++            unlinkat(orbit.state_fd, temporary, 0))
+             return -1;
+-        fd = openat(orbit.state_fd, "catalogue.tmp", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
++        fd = openat(orbit.state_fd, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+     }
+     if (fd < 0)
+         return -1;
+@@ -454,11 +457,14 @@ static int save_cache(const char *data, size_t length) {
+     }
+     int rc = position == length ? fsync(fd) : -1;
+     if (close(fd)) rc = -1;
+-    if (!rc) rc = renameat(orbit.state_fd, "catalogue.tmp", orbit.state_fd, "catalogue.json");
+-    if (rc) unlinkat(orbit.state_fd, "catalogue.tmp", 0);
++    if (!rc) rc = renameat(orbit.state_fd, temporary, orbit.state_fd, name);
++    if (rc) unlinkat(orbit.state_fd, temporary, 0);
+     else fsync(orbit.state_fd);
+     return rc;
+ }
++static int save_cache(const char *data, size_t length) {
++    return save_catalogue_file("catalogue.json", "catalogue.tmp", data, length);
++}
+ static int apply(const char *data, size_t length, bool cache, char *error, size_t cap) {
+     unsigned char *plain = NULL, *migrated = NULL;
+     size_t plain_length = 0, migrated_length = 0;
+@@ -584,7 +590,7 @@ void catalog_load_cache(void) {
+         copy_text(refresh.error, sizeof refresh.error, "Saved catalogue could not be loaded. Using the bundled catalogue.");
+     free(data);
+ }
+-static const char *feed_url(void) {
++static const char *default_feed_url(void) {
+ #ifdef ORBIT_TEST
+     const char *url = getenv("ORBIT_TEST_CATALOG_URL");
+     return url && !strncmp(url, "http://127.0.0.1:", 17) ? url : NULL;
+@@ -592,6 +598,20 @@ static const char *feed_url(void) {
+     return orbit.desktop ? NULL : CATALOG_URL;
+ #endif
+ }
++/* Startup only. Invalid or unreadable configuration falls back to the default. */
++static void load_feed_source(void) {
++    int fd = openat(orbit.state_fd, SOURCE_FILE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) return;
++    struct stat st;
++    char url[sizeof refresh.source] = {0};
++    ssize_t n = -1;
++    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (off_t)sizeof url) {
++        do { n = read(fd, url, sizeof url); } while (n < 0 && errno == EINTR);
++    }
++    close(fd);
++    if (n > 0 && n == st.st_size && !memchr(url, 0, (size_t)n) && link_url_allowed(url))
++        copy_text(refresh.source, sizeof refresh.source, url);
++}
+ static bool stopping(void) {
+     pthread_mutex_lock(&orbit.mutex);
+     bool stopped = refresh.stop || orbit.stop;
+@@ -634,7 +654,7 @@ static int progress(void *ctx, curl_off_t a, curl_off_t b, curl_off_t c, curl_of
+     (void)ctx; (void)a; (void)b; (void)c; (void)d;
+     return stopping();
+ }
+-static void check(void) {
++static void check(const char *url) {
+     char error[256] = {0};
+     Buffer buf = {0};
+     CURL *curl = curl_easy_init();
+@@ -642,7 +662,7 @@ static void check(void) {
+     CURLcode code = CURLE_FAILED_INIT;
+     if (curl) {
+         struct curl_blob ca = {(void *)orbit_ca, sizeof orbit_ca - 1, CURL_BLOB_COPY};
+-        curl_easy_setopt(curl, CURLOPT_URL, feed_url());
++        curl_easy_setopt(curl, CURLOPT_URL, url);
+         curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &ca);
+         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+@@ -689,8 +709,10 @@ static void *worker(void *unused) {
+             refresh.pending = false;
+             refresh.busy = true;
+             refresh.check_after = now + 60;
++            char url[sizeof refresh.source];
++            copy_text(url, sizeof url, *refresh.source ? refresh.source : default_feed_url());
+             pthread_mutex_unlock(&orbit.mutex);
+-            check();
++            check(url);
+             pthread_mutex_lock(&orbit.mutex);
+         } else {
+             struct timespec deadline = {.tv_sec = refresh.next_check};
+@@ -701,7 +723,8 @@ static void *worker(void *unused) {
+     return NULL;
+ }
+ int catalog_start(void) {
+-    if (!feed_url()) return 0;
++    if (!default_feed_url()) return 0;
++    load_feed_source();
+     pthread_attr_t attr;
+     if (pthread_attr_init(&attr)) return -1;
+     int rc = pthread_attr_setstacksize(&attr, ORBIT_THREAD_STACK);
+@@ -720,7 +743,7 @@ void catalog_stop(void) {
+     pthread_mutex_unlock(&orbit.mutex);
+     if (started) pthread_join(refresh.thread, NULL);
+ }
+-cJSON *catalog_status(void) {
++cJSON *catalog_status(bool include_source) {
+     cJSON *o = cJSON_CreateObject();
+     pthread_mutex_lock(&orbit.mutex);
+     size_t games = 0, addons = 0;
+@@ -743,9 +766,37 @@ cJSON *catalog_status(void) {
+     cJSON_AddNumberToObject(o, "checkAfter", (double)refresh.check_after);
+     cJSON_AddNumberToObject(o, "nextCheck", (double)refresh.next_check);
+     cJSON_AddStringToObject(o, "error", refresh.error);
++    if (include_source) cJSON_AddStringToObject(o, "sourceUrl", refresh.source);
+     pthread_mutex_unlock(&orbit.mutex);
+     return o;
+ }
++int catalog_set_source(const char *url, char *error, size_t cap) {
++    if (!url || (*url && !link_url_allowed(url))) {
++        copy_text(error, cap, "Enter a direct HTTPS catalogue URL.");
++        return 400;
++    }
++    int code = 202;
++    pthread_mutex_lock(&orbit.mutex);
++    if (!refresh.started || refresh.stop || orbit.stop) {
++        code = 409;
++        copy_text(error, cap, "Catalogue refresh is available while Orbit is running on your PS5.");
++    } else if (refresh.busy || refresh.pending) {
++        code = 409;
++        copy_text(error, cap, "The catalogue is already refreshing.");
++    } else if (strcmp(url, refresh.source)) {
++        if (save_catalogue_file(SOURCE_FILE, SOURCE_TEMP, url, strlen(url))) {
++            code = 500;
++            copy_text(error, cap, "Could not save the catalogue URL.");
++        } else {
++            copy_text(refresh.source, sizeof refresh.source, url);
++            refresh.pending = true;
++            refresh.error[0] = 0;
++            pthread_cond_signal(&refresh.changed);
++        }
++    }
++    pthread_mutex_unlock(&orbit.mutex);
++    return code;
++}
+ int catalog_refresh(char *error, size_t cap) {
+     int code = 202;
+     pthread_mutex_lock(&orbit.mutex);
+diff --git a/backend/orbit.h b/backend/orbit.h
+index 35fe99d..9e42cc0 100644
+--- a/backend/orbit.h
++++ b/backend/orbit.h
+@@ -202,7 +202,8 @@ int catalog_init(void);
+ void catalog_load_cache(void);
+ int catalog_start(void);
+ void catalog_stop(void);
+-cJSON *catalog_status(void);
++cJSON *catalog_status(bool include_source);
++int catalog_set_source(const char *url, char *error, size_t cap);
+ int catalog_refresh(char *error, size_t cap);
+ bool provider_supported(const Release *release);
+ bool provider_url_supported(const Release *release);
+diff --git a/i18n/en.json b/i18n/en.json
+index 41f71f0..5be6fd9 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -284,6 +284,7 @@
+   "Casual": "Casual",
+   "Catalogue {revision}": "Catalogue {revision}",
+   "Catalogue refresh is available while Orbit is running on your PS5.": "Catalogue refresh is available while Orbit is running on your PS5.",
++  "Catalogue URL": "Catalogue URL",
+   "Categories": "Categories",
+   "Change": "Change",
+   "Change chapter or collection": "Change chapter or collection",
+@@ -510,6 +511,7 @@
+   "Could not save source settings. Check console storage.": "Could not save source settings. Check console storage.",
+   "Could not save source settings. Try again.": "Could not save source settings. Try again.",
+   "Could not save the Archive.org sign-in on this console.": "Could not save the Archive.org sign-in on this console.",
++  "Could not save the catalogue URL.": "Could not save the catalogue URL.",
+   "Could not save the catalogue. Your current catalogue is unchanged.": "Could not save the catalogue. Your current catalogue is unchanged.",
+   "Could not save the default drive.": "Could not save the default drive.",
+   "Could not save the diagnostic report on that drive.": "Could not save the diagnostic report on that drive.",
+@@ -672,6 +674,7 @@
+   "Enable this source and acknowledge the download notice in Sources first.": "Enable this source and acknowledge the download notice in Sources first.",
+   "Enable this source in Orbit before choosing a direct console download.": "Enable this source in Orbit before choosing a direct console download.",
+   "Enabled": "Enabled",
++  "Enter a direct HTTPS catalogue URL.": "Enter a direct HTTPS catalogue URL.",
+   "Enter a replacement key": "Enter a replacement key",
+   "Enter a topic of up to 64 letters, numbers, hyphens or underscores.": "Enter a topic of up to 64 letters, numbers, hyphens or underscores.",
+   "Enter a valid TorBox API key.": "Enter a valid TorBox API key.",
+@@ -702,7 +705,7 @@
+   "Expected enabled and auth.": "Expected enabled and auth.",
+   "Expected list or delete.": "Expected list or delete.",
+   "Expected manager and enabled.": "Expected manager and enabled.",
+-  "Expected refresh action.": "Expected refresh action.",
++  "Expected refresh or a catalogue URL.": "Expected refresh or a catalogue URL.",
+   "Expected save or delete.": "Expected save or delete.",
+   "Expected storageId.": "Expected storageId.",
+   "Expected the folder's file count and size.": "Expected the folder's file count and size.",
+@@ -1426,6 +1429,7 @@
+   "Save a game from its details page, or adjust your filters.": "Save a game from its details page, or adjust your filters.",
+   "Save a report of Orbit’s recent activity to a drive, then attach it to your bug report on GitHub. It has no game titles, download links, passwords or tokens.": "Save a report of Orbit’s recent activity to a drive, then attach it to your bug report on GitHub. It has no game titles, download links, passwords or tokens.",
+   "Save an ntfy server and topic first.": "Save an ntfy server and topic first.",
++  "Save catalogue URL": "Save catalogue URL",
+   "Save diagnostic report": "Save diagnostic report",
+   "Save filters": "Save filters",
+   "Save pass": "Save pass",
+@@ -1976,6 +1980,7 @@
+   "Updates work with Orbit running on your PS5.": "Updates work with Orbit running on your PS5.",
+   "USB storage {number}": "USB storage {number}",
+   "Use {drive} ({free} free)": "Use {drive} ({free} free)",
++  "Use a direct HTTPS catalogue URL, or leave it blank to use Orbit's default feed.": "Use a direct HTTPS catalogue URL, or leave it blank to use Orbit's default feed.",
+   "Use a sign-in pass from another device": "Use a sign-in pass from another device",
+   "Use a username and password of up to 128 characters each. The username can’t contain a colon.": "Use a username and password of up to 128 characters each. The username can’t contain a colon.",
+   "Use an email of up to 254 characters and a password of up to 256.": "Use an email of up to 254 characters and a password of up to 256.",
+diff --git a/src/CatalogueUpdates.tsx b/src/CatalogueUpdates.tsx
+index 5e14ad9..29ead9f 100644
+--- a/src/CatalogueUpdates.tsx
++++ b/src/CatalogueUpdates.tsx
+@@ -10,11 +10,13 @@ interface Status {
+   checkedAt: number;
+   checkAfter: number;
+   error: string;
++  sourceUrl?: string;
+ }
+ export function CatalogueUpdates() {
+   const [status, setStatus] = useState<Status | null>(null);
+   const [error, setError] = useState("");
+   const [sending, setSending] = useState(false);
++  const [draftUrl, setDraftUrl] = useState<string | null>(null);
+   const [now, setNow] = useState(Date.now());
+   useEffect(() => {
+     let active = true;
+@@ -44,11 +46,12 @@ export function CatalogueUpdates() {
+       clearInterval(timer);
+     };
+   }, []);
+-  async function refresh() {
++  async function request(action: { action: "refresh" } | { action: "set-source"; url: string }) {
+     setSending(true);
+     setError("");
+     try {
+-      setStatus(await api<Status>("/catalog/updates", { action: "refresh" }));
++      setStatus(await api<Status>("/catalog/updates", action));
++      if (action.action === "set-source") setDraftUrl(null);
+     } catch (e) {
+       setError((e as Error).message);
+     } finally {
+@@ -59,6 +62,7 @@ export function CatalogueUpdates() {
+     0,
+     Math.ceil(((status?.checkAfter || 0) * 1000 - now) / 1000),
+   );
++  const sourceUrl = draftUrl ?? status?.sourceUrl ?? "";
+   return (
+     <section
+       className="updates-panel"
+@@ -87,7 +91,7 @@ export function CatalogueUpdates() {
+       <div className="dialog-actions">
+         <button
+           disabled={!status?.available || status.busy || sending || wait > 0}
+-          onClick={() => void refresh()}
++          onClick={() => void request({ action: "refresh" })}
+         >
+           {sending || status?.busy
+             ? t("Refreshing catalogue…")
+@@ -99,6 +103,23 @@ export function CatalogueUpdates() {
+           </span>
+         )}
+       </div>
++      {status?.available && typeof status.sourceUrl === "string" && (
++        <form onSubmit={(event) => {
++          event.preventDefault();
++          void request({ action: "set-source", url: sourceUrl.trim() });
++        }}>
++          <label className="field">
++            {t("Catalogue URL")}
++            <input type="url" inputMode="url" spellCheck={false} autoCapitalize="off"
++              maxLength={2047} value={sourceUrl} disabled={sending || status.busy}
++              onChange={(event) => setDraftUrl(event.target.value)} />
++          </label>
++          <p className="fine">{t("Use a direct HTTPS catalogue URL, or leave it blank to use Orbit's default feed.")}</p>
++          <button type="submit" disabled={sending || status.busy || sourceUrl.trim() === status.sourceUrl}>
++            {t("Save catalogue URL")}
++          </button>
++        </form>
++      )}
+       {status && !status.available && (
+         <p className="fine">
+           {t(

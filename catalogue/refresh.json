@@ -1,0 +1,2273 @@
+{
+  "baseRevision": 107,
+  "revision": 108,
+  "sources": {
+    "GFS": {
+      "url": "https://catalog.gfs-dlps.workers.dev/api/packages",
+      "records": 1324,
+      "sha256": "94d58674aa9c4691c810c71a024264ac930520a7ff6b90833123e2e7d2d0e266"
+    },
+    "Pippo": {
+      "url": "https://pippo26442999.github.io/.exFAT/exFAT.json",
+      "records": 1010,
+      "sha256": "155c4a2aab52cdc2dd2808fb47630b1a04294a3f9fba69e71f6c0ef9eb75c94e"
+    }
+  },
+  "metadata": {
+    "assassin-s-creed-valhalla": {
+      "publisher": "Ubisoft",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Assassins_Creed_Valhalla_Complete_Edition.webp"
+    },
+    "resident-evil-2-remake": {
+      "publisher": "Capcom U.S.A., Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/RE2R.avif"
+    },
+    "resident-evil-3-remake": {
+      "publisher": "Capcom U.S.A., Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/RE3R.webp"
+    },
+    "marvel-s-spider-man-2": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "street-fighter-6": {
+      "publisher": "Capcom U.S.A., Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Street_Fighter_6_1_4_FE.jpg"
+    },
+    "grand-theft-auto-v": {
+      "publisher": "Rockstar Games",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Grand_Theft_Auto_V.jpg"
+    },
+    "crimson-desert": {
+      "publisher": "Pearl Abyss"
+    },
+    "ghost-of-tsushima-director-s-cut": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "horizon-zero-dawn-remastered": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "resident-evil-requiem": {
+      "publisher": "Capcom U.S.A., Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Resident_Evil_Requiem_Deluxe_Edition.avif"
+    },
+    "dragon-ball-sparking-zero": {
+      "publisher": "Bandai Namco Entertainment America Inc."
+    },
+    "uncharted-legacy-of-thieves-collection": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "the-last-of-us-part-i": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/The_Last_of_Us_Part_I.webp"
+    },
+    "horizon-forbidden-west-complete-edition": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/HFWCE.webp"
+    },
+    "metal-gear-solid-snake-eater": {
+      "publisher": "KONAMI",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Metal_Gear_Solid_Delta_Snake_Eater_DE.avif"
+    },
+    "battlefield-6": {
+      "publisher": "Electronic Arts Inc"
+    },
+    "starfield": {
+      "releaseDate": "2026-04-07"
+    },
+    "astro-bot": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "forza-horizon-5": {
+      "publisher": "Microsoft Corporation",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Forza_Horizon_5.png"
+    },
+    "ghost-of-yotei": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Ghost_of_Yotei_CE.avif"
+    },
+    "sackboy-a-big-adventure": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "assassins-creed-mirage": {
+      "publisher": "Ubisoft"
+    },
+    "black-myth-wukong": {
+      "publisher": "Game Science Interactive Technology Co., Ltd."
+    },
+    "gears-of-war-reloaded": {
+      "publisher": "Microsoft Corporation",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Gears_of_War_Reloaded.png"
+    },
+    "007-first-light": {
+      "publisher": "IO Interactive A/S"
+    },
+    "dead-space": {
+      "publisher": "Electronic Arts Inc",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Dead_Space.jpg"
+    },
+    "saros": {
+      "publisher": "Sony Interactive Entertainment",
+      "releaseDate": "2026-04-30"
+    },
+    "final-fantasy-vii-rebirth": {
+      "publisher": "SQUARE ENIX CO. LTD.",
+      "releaseDate": "2024-02-29"
+    },
+    "silent-hill-2": {
+      "publisher": "KONAMI",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/SH2R.avif"
+    },
+    "granblue-fantasy-relink": {
+      "publisher": "Cygames, Inc."
+    },
+    "final-fantasy-xvi": {
+      "publisher": "SQUARE ENIX CO. LTD.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Final_Fantasy_XVI_CE.avif"
+    },
+    "doom-the-dark-ages": {
+      "publisher": "Bethesda Softworks",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/DOOM_The_Dark_Ages_PE.avif"
+    },
+    "the-first-berserker-khazan": {
+      "publisher": "NEXON",
+      "releaseDate": "2025-03-27",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/The_First_Berserker_Khazan.png"
+    },
+    "indiana-jones-and-the-great-circle": {
+      "publisher": "Bethesda Softworks"
+    },
+    "days-gone-remastered": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "resident-evil-4-remake": {
+      "publisher": "Capcom U.S.A., Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/RE4_Gold_Edition.avif"
+    },
+    "resident-evil-7-biohazard-gold-edition": {
+      "publisher": "CE EUROPE LIMITED",
+      "releaseDate": "2022-06-13",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/RE7_Gold_Edition.jpg"
+    },
+    "marvels-spider-man-remastered": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Marvels_Spider_Man_Remastered.webp"
+    },
+    "dying-light-2-stay-human": {
+      "publisher": "TECHLAND PUBLISHING"
+    },
+    "returnal": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "little-nightmares-enhanced-complete-edition": {
+      "publisher": "Bandai Namco Entertainment America Inc.",
+      "releaseDate": "2025-10-10",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Little_Nightmares_Enhanced_Edition.avif"
+    },
+    "ea-sports-fc-26": {
+      "publisher": "Electronic Arts Inc",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/FC26.jpg"
+    },
+    "death-stranding-2-on-the-beach": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/DS2.avif"
+    },
+    "sonic-racing-crossworlds": {
+      "publisher": "SEGA of America, Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Sonic_Racing_CrossWorlds_Deluxe_Edition.avif"
+    },
+    "biomutant": {
+      "publisher": "THQ Nordic"
+    },
+    "the-chant": {
+      "publisher": "Prime Matter",
+      "releaseDate": "2022-11-02"
+    },
+    "marvel-s-spider-man-miles-morales": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "death-stranding-directors-cut": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "lego-horizon-adventures": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "wwe-2k22": {
+      "publisher": "2K"
+    },
+    "alone-in-the-dark": {
+      "publisher": "THQ Nordic"
+    },
+    "need-for-speed-unbound": {
+      "publisher": "Electronic Arts Inc",
+      "releaseDate": "2022-12-02"
+    },
+    "control-ultimate-edition": {
+      "publisher": "REMEDY ENTERTAINMENT LTD.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Control.avif"
+    },
+    "hell-is-us": {
+      "publisher": "NACON SA"
+    },
+    "the-smurfs-dreams": {
+      "publisher": "Microids",
+      "releaseDate": "2024-10-24"
+    },
+    "star-wars-jedi-survivor": {
+      "publisher": "Electronic Arts Inc",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Star_Wars_Jedi_Survivor_DE.avif"
+    },
+    "ninja-gaiden-ragebound": {
+      "publisher": "DOTEMU",
+      "releaseDate": "2025-07-31",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Ninja_Gaiden_Ragebound.avif"
+    },
+    "double-dragon-revive": {
+      "publisher": "Arc System Works Co., Ltd.",
+      "releaseDate": "2025-10-23",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Double_Dragon_Revive.jpg"
+    },
+    "lost-soul-aside": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "ea-sports-ufc-5": {
+      "publisher": "Electronic Arts Inc"
+    },
+    "suicide-squad-kill-the-justice-league": {
+      "publisher": "Warner Bros. Interactive",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Suicide_Squad_Kill_The_Justice_League.avif"
+    },
+    "arcade-game-zone": {
+      "publisher": "Maximum Entertainment France SAS",
+      "releaseDate": "2024-01-16"
+    },
+    "hotline-miami": {
+      "publisher": "Devolver Digital",
+      "releaseDate": "2023-10-23"
+    },
+    "yatzi": {
+      "publisher": "Markt+Technik Verlag GmbH",
+      "releaseDate": "2023-12-02"
+    },
+    "cocoon": {
+      "publisher": "Annapurna Interactive",
+      "releaseDate": "2023-09-29",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Cocoon.avif"
+    },
+    "wonder-boy-the-dragons-trap": {
+      "publisher": "DOTEMU",
+      "releaseDate": "2017-04-18",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Wonder_Boy_The_Dragons_Trap.jpg"
+    },
+    "arkanoid-eternal-battle": {
+      "publisher": "Microids",
+      "releaseDate": "2022-10-27"
+    },
+    "away-the-survival-series": {
+      "publisher": "BREAKING WALLS (9286721 CANADA INC)",
+      "releaseDate": "2021-09-28"
+    },
+    "crazy-chicken-shooter-bundle": {
+      "publisher": "Markt+Technik Verlag GmbH",
+      "releaseDate": "2022-12-12",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Crazy_Chicken_Shooter_Bundle.png"
+    },
+    "curved-space": {
+      "publisher": "Maximum Entertainment",
+      "releaseDate": "2021-06-29",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Curved_Space.webp"
+    },
+    "observer-system-redux": {
+      "publisher": "Bloober Team",
+      "releaseDate": "2020-11-12"
+    },
+    "override-2-super-mech-league": {
+      "publisher": "Maximum Entertainment",
+      "releaseDate": "2020-12-22"
+    },
+    "dirt-5": {
+      "publisher": "ELECTRONIC ARTS"
+    },
+    "snoopy-the-great-mystery-club": {
+      "publisher": "GAMEMILL ENTERTAINMENT",
+      "releaseDate": "2025-10-10",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Snoopy_and_The_Great_Mystery_Club_DE.avif"
+    },
+    "road-of-death": {
+      "publisher": "Ratalaika Games SL",
+      "releaseDate": "2022-07-08"
+    },
+    "void-terrarium": {
+      "publisher": "NIS America Inc.",
+      "releaseDate": "2021-05-18",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Void_tRrLM_Void_Terrarium.avif"
+    },
+    "infliction-extended-cut": {
+      "publisher": "Blowfish Studios Pty Ltd",
+      "releaseDate": "2020-12-22"
+    },
+    "silt": {
+      "publisher": "Fireshine Games",
+      "releaseDate": "2022-06-01",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Silt.avif"
+    },
+    "baldurs-gate-3": {
+      "publisher": "Larian Studios Games Ltd"
+    },
+    "call-of-duty-modern-warfare-iii": {
+      "publisher": "Activision",
+      "releaseDate": "2023-11-02"
+    },
+    "call-of-duty-vanguard": {
+      "publisher": "Activision"
+    },
+    "call-of-duty-modern-warfare-ii": {
+      "publisher": "Activision"
+    },
+    "the-quarry-deluxe-edition": {
+      "publisher": "2K",
+      "releaseDate": "2022-06-10"
+    },
+    "call-of-duty-black-ops-cold-war": {
+      "publisher": "Activision"
+    },
+    "wwe-2k24": {
+      "publisher": "2K",
+      "releaseDate": "2025-06-25"
+    },
+    "god-of-war-ragnarok": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/God_Of_War_Ragnarok.jpg"
+    },
+    "banishers-ghosts-of-new-eden": {
+      "publisher": "Focus Entertainment",
+      "releaseDate": "2024-02-13",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Banishers_Ghosts_of_New_Eden.avif"
+    },
+    "brothers-a-tale-of-two-sons-remake": {
+      "publisher": "505 Games"
+    },
+    "marvels-avengers-definitive-edition": {
+      "publisher": "Warner Bros. Interactive",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Marvels_Avengers_Definitive_Edition.avif"
+    },
+    "custom-mech-wars": {
+      "publisher": "D3PUBLISHER",
+      "releaseDate": "2023-12-11"
+    },
+    "fallen-legion-rise-to-glory": {
+      "publisher": "NIS America",
+      "releaseDate": "2022-08-26"
+    },
+    "sea-of-stars": {
+      "publisher": "SABOTAGE STUDIO INC"
+    },
+    "motogp-21": {
+      "publisher": "MILESTONE SRL",
+      "releaseDate": "2021-04-21"
+    },
+    "terminator-resistance-enhanced": {
+      "publisher": "Reef Entertainment",
+      "releaseDate": "2021-04-30",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Terminator_Resistance_Enhanced.avif"
+    },
+    "red-dead-redemption": {
+      "publisher": "Rockstar Games",
+      "releaseDate": "2025-12-02"
+    },
+    "tormented-souls": {
+      "publisher": "PQUBE LTD",
+      "releaseDate": "2021-08-27"
+    },
+    "elden-ring": {
+      "publisher": "Bandai Namco Entertainment America Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Elden_Ring.avif"
+    },
+    "tony-hawks-pro-skater-1-2": {
+      "publisher": "Activision",
+      "releaseDate": "2020-09-04"
+    },
+    "jumanji-the-video-game": {
+      "publisher": "Outright Games LLC",
+      "releaseDate": "2019-11-08",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Jumanji_The_Video_Game.avif"
+    },
+    "absolum": {
+      "publisher": "DOTEMU",
+      "releaseDate": "2025-10-09",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Absolum.jpg"
+    },
+    "alan-wake-remastered": {
+      "publisher": "Epic Games",
+      "releaseDate": "2021-10-05"
+    },
+    "until-dawn-ps5": {
+      "publisher": "Sony Interactive Entertainment",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Until_Dawn.png"
+    },
+    "overcooked-all-you-can-eat": {
+      "publisher": "Team 17 Digital LTD"
+    },
+    "watch-dogs-legion": {
+      "publisher": "Ubisoft"
+    },
+    "undisputed": {
+      "publisher": "Deep Silver"
+    },
+    "dead-island-2": {
+      "publisher": "Deep Silver",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Dead_Island_2.avif"
+    },
+    "werewolf-the-apocalypse-earthblood": {
+      "publisher": "NACON SA"
+    },
+    "record-of-lodoss-war-deedlit-in-wonder-labyrinth": {
+      "publisher": "Alliance Arts Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Record_of_Lodoss_War_Deedlit_in_Wonder_Labyrinth.avif"
+    },
+    "quake-ii": {
+      "publisher": "Bethesda Softworks",
+      "releaseDate": "2023-08-10"
+    },
+    "demons-souls": {
+      "publisher": "Sony Interactive Entertainment"
+    },
+    "star-wars-outlaws": {
+      "publisher": "Ubisoft"
+    },
+    "sniper-elite-5": {
+      "publisher": "Rebellion",
+      "releaseDate": "2022-05-26"
+    },
+    "big-helmet-heroes": {
+      "publisher": "Dear Villagers",
+      "releaseDate": "2025-02-06",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Big_Helmet_Heroes.avif"
+    },
+    "nickelodeon-kart-racers-3-slime-speedway": {
+      "publisher": "GAMEMILL ENTERTAINMENT"
+    },
+    "scars-above": {
+      "publisher": "Prime Matter"
+    },
+    "ghostwire-tokyo": {
+      "publisher": "Bethesda Softworks",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Ghostwire_Tokyo.avif"
+    },
+    "mortal-shell-enhanced-edition": {
+      "publisher": "Playstack Limited"
+    },
+    "grand-theft-auto-iii-the-definitive-edition": {
+      "publisher": "Rockstar Games",
+      "releaseDate": "2021-11-11"
+    },
+    "new-joe-and-mac-caveman-ninja": {
+      "publisher": "Microids",
+      "releaseDate": "2022-11-24"
+    },
+    "sword-art-online-fractured-daydream": {
+      "publisher": "Bandai Namco Entertainment America Inc.",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Sword_Art_Online_Fractured_Daydream.avif"
+    },
+    "wreckfest": {
+      "publisher": "THQ Nordic",
+      "releaseDate": "2019-08-27",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Wreckfest_Complete_Edition.jpg"
+    },
+    "mortal-kombat-1": {
+      "publisher": "Warner Bros. Interactive"
+    },
+    "grand-theft-auto-san-andreas-the-definitive-edition": {
+      "publisher": "Rockstar Games",
+      "releaseDate": "2021-11-11"
+    },
+    "sonic-superstars": {
+      "publisher": "SEGA of America, Inc.",
+      "releaseDate": "2023-10-17",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Sonic_Superstars.avif"
+    },
+    "persona-5-tactica": {
+      "publisher": "SEGA of America, Inc.",
+      "releaseDate": "2023-11-17",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Persona_5_Tactica.avif"
+    },
+    "grand-theft-auto-vice-city-the-definitive-edition": {
+      "publisher": "Rockstar Games",
+      "releaseDate": "2021-11-11"
+    },
+    "multiversus": {
+      "publisher": "Warner Bros. Games",
+      "releaseDate": "2024-05-28"
+    },
+    "kena-bridge-of-spirits": {
+      "publisher": "EMBER LAB",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Kena_Bridge_of_Spirits.avif"
+    },
+    "the-persistence-enhanced-edition": {
+      "publisher": "Firesprite Limited",
+      "releaseDate": "2021-06-04"
+    },
+    "octopath-traveler-2": {
+      "publisher": "SQUARE ENIX CO. LTD.",
+      "releaseDate": "2023-02-24"
+    },
+    "back-4-blood-ultimate-edition": {
+      "publisher": "Warner Bros. Interactive"
+    },
+    "blades-of-fire-deluxe-edition": {
+      "publisher": "505 GAMES S.R.L.",
+      "releaseDate": "2025-05-22"
+    },
+    "s-t-a-l-k-e-r-clear-sky": {
+      "publisher": "GSC Game World Global LTD",
+      "releaseDate": "2025-05-20",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/STALKER_Clear_Sky.avif"
+    },
+    "dragon-age-the-veilguard": {
+      "publisher": "Electronic Arts Inc",
+      "releaseDate": "2024-10-31",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Dragon_Age_The_Veilguard.avif"
+    },
+    "wwe-2k26": {
+      "publisher": "2K"
+    },
+    "motogp-25": {
+      "publisher": "Milestone",
+      "releaseDate": "2025-04-30"
+    },
+    "topspin-2k25": {
+      "publisher": "2K",
+      "releaseDate": "2024-04-26"
+    },
+    "kage-shadow-of-the-ninja": {
+      "publisher": "ININ",
+      "releaseDate": "2024-08-29"
+    },
+    "star-wars-jedi-fallen-order": {
+      "publisher": "Electronic Arts Inc",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Star_Wars_Jedi_Fallen_Order.webp"
+    },
+    "s-t-a-l-k-e-r-shadow-of-chornobyl": {
+      "publisher": "GSC Game World Global LTD",
+      "releaseDate": "2025-05-20"
+    },
+    "s-t-a-l-k-e-r-call-of-prypiat": {
+      "publisher": "GSC Game World Global LTD",
+      "releaseDate": "2025-05-20"
+    },
+    "oddworld-soulstorm": {
+      "publisher": "Oddworld Inhabitants Inc",
+      "releaseDate": "2021-04-06",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Oddworld_Soulstorm.webp"
+    },
+    "tony-hawks-pro-skater-3-4": {
+      "publisher": "Activision",
+      "releaseDate": "2025-07-08",
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Tony_Hawks_Pro_Skater_3_%2B_4.avif"
+    },
+    "agefieldhighrocktheschool-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Agefield_High_Rock_the_School.avif"
+    },
+    "thelegendofheroestrailsthroughdaybreak2-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/The_Legend_of_Heroes_Trails_through_Daybreak_2_UE.avif"
+    },
+    "thelegendofheroestrailsthroughdaybreak-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/The_Legend_of_Heroes_Trails_through_Daybreak_UE.avif"
+    },
+    "ys9monstrumnox-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Ys_IX_Monstrum_Nox_DE.avif"
+    },
+    "laikaagedthroughblood-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Laika_Aged_Through_Blood.avif"
+    },
+    "frontmission1stremake-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Front_Mission_1st_Remake.avif"
+    },
+    "tcgcardshopsimulator-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/TCG_Card_Shop_Simulator.jpg"
+    },
+    "haste-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Haste.avif"
+    },
+    "riskofrain2-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Risk_of_Rain_2.webp"
+    },
+    "goodnightuniverse-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Goodnight_Universe.avif"
+    },
+    "postalbraindamaged-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/POSTAL_Brain_Damaged.avif"
+    },
+    "mightygoose-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Mighty_Goose.avif"
+    },
+    "forestgrove-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Forest_Grove.avif"
+    },
+    "qube2-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Q.U.B.E.2_Ultimate_Edition.avif"
+    },
+    "deadzonerogue-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Deadzone_Rogue.avif"
+    },
+    "serioussamsiberianmayhem-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Serious_Sam_Siberian_Mayhem.avif"
+    },
+    "whatremainsofedithfinch-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/What_Remains_of_Edith_Finch.avif"
+    },
+    "patapon3-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Patapon_3.webp"
+    },
+    "godzilladestroyallmonstersmeleeremastered-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Godzilla_Destroy_All_Monsters_Melee_Remastered.avif"
+    },
+    "easportsufc6-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/EA_SPORTS_UFC_6_UE.avif"
+    },
+    "shing-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Shing.avif"
+    },
+    "foreclosed-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Foreclosed.avif"
+    },
+    "lostemberrekindlededition-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Lost_Ember_Rekindled_Edition.avif"
+    },
+    "neoninferno-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Neon_Inferno.avif"
+    },
+    "planetzoo2-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Planet_Zoo_2_DE.avif"
+    },
+    "everybodysgolfhotshots-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/EVERYBODYS_GOLF_Hot_Shots.avif"
+    },
+    "yinyangstreet-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/YinYang_Street.jpg"
+    },
+    "oxide-room-208-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Oxide_Room_208.png"
+    },
+    "thesinkingforest-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/The_Sinking_Forest.avif"
+    },
+    "keylockerturnbasedcyberpunkaction-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Keylocker.avif"
+    },
+    "abyssus-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Abyssus_BE.avif"
+    },
+    "kusan-city-of-wolves-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Kusan_City_of_Wolves.avif"
+    },
+    "golfingoveritwithalvamajo-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Golfing_Over_It_with_Alva_Majo.avif"
+    },
+    "deathhowl-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Death_Howl.avif"
+    },
+    "agameaboutdiggingahole-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/A_Game_About_Digging_A_Hole.avif"
+    },
+    "achilles-survivor-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Achilles_Survivor.avif"
+    },
+    "achilles-legends-untold-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_3/Achilles_Legends_Untold.avif"
+    },
+    "suikagame-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Suika_Game.avif"
+    },
+    "isthisseattaken-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Is_This_Seat_Taken.jpg"
+    },
+    "bionicbay-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Bionic_Bay.avif"
+    },
+    "ironlung-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Iron_Lung.avif"
+    },
+    "gothic1remake-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Gothic_1_Remake.avif"
+    },
+    "ultros-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Ultros.avif"
+    },
+    "venba-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Venba.avif"
+    },
+    "aphelion-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Aphelion.avif"
+    },
+    "the-beast-inside-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/The_Beast_Inside.jpg"
+    },
+    "return-to-monkey-island-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Return_To_Monkey_Island.webp"
+    },
+    "totally-accurate-battle-simulator-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Totally_Accurate_Battle_Simulator.avif"
+    },
+    "alien-rogue-incursion-evolved-edition-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Alien_Rogue_Incursion_Evolved_Deluxe_Edition.avif"
+    },
+    "retrorealms-double-feature-halloween-and-ash-vs-evil-dead-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/RetroRealms.avif"
+    },
+    "white-day-2-the-flower-that-tells-lies-complete-edition-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/White_Day_2_The_Flower_That_Tells_Lies_CE.avif"
+    },
+    "the-sinking-city-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/The_Sinking_City_DE.jpg"
+    },
+    "inazuma-eleven-victory-road-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/INAZUMA_ELEVEN_Victory_Road_DE.avif"
+    },
+    "onimusha-way-of-the-sword": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Onimusha_Way_of_The_Sword.avif"
+    },
+    "disney-pixar-buzz-lightyear-of-star-command-ps5": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Disney_Pixar_Buzz_Lightyear_of_Star_Command.webp"
+    },
+    "sonic-unleashed-recompiled-unofficial-port": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Sonic_Unleashed_Recompiled.jpg"
+    },
+    "nba-2k26": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/NBA_2K26.jpg"
+    },
+    "alan-wake-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Alan_Wake_2_Deluxe_Edition.avif"
+    },
+    "astria-ascending": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Astria_Ascending.jpg"
+    },
+    "bloodrayne-revamped": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/BloodRayne_Revamped.jpg"
+    },
+    "bloodrayne-2-revamped": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/BloodRayne_Revamped_2.avif"
+    },
+    "earth-defense-force-world-brothers-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Earth_Defense_Force_World_Brothers_2.avif"
+    },
+    "dragon-ball-fighterz": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Dragon_Ball_Fighter_Z.avif"
+    },
+    "squirrel-with-a-gun": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Squirrel_With_A_Gun.avif"
+    },
+    "super-bomberman-r-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Super_Bomberman_R2.avif"
+    },
+    "trails-in-the-sky-1st-chapter": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Trails_in_The_Sky_1st_Chapter.avif"
+    },
+    "sonic-x-shadow-generations": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Sonic_X_Shadow_Generations_Deluxe_Edition.jpg"
+    },
+    "yakuza-kiwami-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Yakuza_Kiwami_2.avif"
+    },
+    "yakuza-kiwami": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Yakuza_Kiwami.webp"
+    },
+    "fantasy-life-i-the-girl-who-steals-time": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Fantasy_Life_i_The_Girl_Who_Steals_Time_DE.jpg"
+    },
+    "mortal-kombat-11": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Mortal_Kombat_11_Ultimate.avif"
+    },
+    "no-more-heroes-3": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/No_More_Heroes_3.webp"
+    },
+    "remnant-ii": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Remnant_2_UE.jpg"
+    },
+    "teardown": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Teardown.avif"
+    },
+    "powerwash-simulator": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Powerwash_Simulator_Ultimate_Satisfaction.avif"
+    },
+    "ghostbusters-spirits-unleashed": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Ghostbusters_Spirits_Unleashed_Ecto_Edition.avif"
+    },
+    "the-king-of-fighters-xv": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/The_King_of_Fighters_XV.avif"
+    },
+    "redout-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Redout_2_DE.avif"
+    },
+    "art-of-rally": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Art_of_Rally.avif"
+    },
+    "marvels-midnight-suns": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Marvels_Midnight_Suns_Enhanced_Edition.webp"
+    },
+    "hitman-3-world-of-assassination": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Hitman_World_of_Assassination_Deluxe_Edition.avif"
+    },
+    "no-mans-sky": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/No_Mans_Sky.avif"
+    },
+    "kong-survivor-instinct": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Kong_Survivor_Instinct.jpg"
+    },
+    "horizon-chase-2": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Horizon_Chase_2.png"
+    },
+    "outer-wilds": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Outer_Wilds.webp"
+    },
+    "yooka-replaylee": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Yooka_Replaylee.avif"
+    },
+    "my-first-gran-turismo": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/My_First_Gran_Turismo.avif"
+    },
+    "transformers-galactic-trials": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Transformer_Galactic_Trails.avif"
+    },
+    "ea-sports-wrc": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/EA_Sports_WRC.webp"
+    },
+    "doraemon-story-of-seasons-friends-of-the-great-kingdom": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Doraemon_Story_OF_Seasons_Friends_of_The_Great_Kingdom.jpg"
+    },
+    "jurassic-world-evolution-3": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Jurassic_World_Evolution_3.avif"
+    },
+    "like-a-dragon-gaiden-the-man-who-erased-his-name": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Like_A_Dragon_Gaiden_The_Man_Who_Erased_His_Name_Deluxe_Edition.avif"
+    },
+    "judgment": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Judgment.avif"
+    },
+    "like-a-dragon-infinite-wealth": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Like_a_Dragon_Infinite_Wealth.avif"
+    },
+    "gotham-knights": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Gotham_Knights.avif"
+    },
+    "yakuza-like-a-dragon": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Yakuza_Like_A_Dragon.jpg"
+    },
+    "nba-2k24": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/NBA_2K24.avif"
+    },
+    "evil-west": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Evil_West.jpg"
+    },
+    "varlet": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/VARLET.avif"
+    },
+    "resident-evil-village": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Resident_Evil_Village_Gold_Edition.avif"
+    },
+    "a-plague-tale-innocence": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/A_Plague_Tale_Innocence.png"
+    },
+    "lego-2k-drive": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/LEGO_2K_Drive.avif"
+    },
+    "phantom-breaker-battle-grounds-ultimate": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_1/Phantom_Breaker_Battle_Grounds_Ultimate.avif"
+    },
+    "demon-slayer-kimetsu-no-yaiba-the-hinokami-chronicles": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/Demon_Slayer_Kimetsu_no_Yaiba_The_Hinokami_Chronicles_Ultimate_Edition.png"
+    },
+    "ea-sports-fc-25": {
+      "coverFallback": "https://raw.githubusercontent.com/Pippo26442999/decode-encode/refs/heads/main/Library%20Images/Library_Saves_2/FC_25.png"
+    }
+  },
+  "games": [
+    {
+      "id": "gfs-ppsa32603",
+      "title": "The 9th Charnel",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202510/0209/81b914baa7273bef725de447e71b3b8c0b92b1eb0353680a.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202510/0209/81b914baa7273bef725de447e71b3b8c0b92b1eb0353680a.jpg",
+      "addedAt": "2026-12-12T18:20:28+00:00",
+      "publisher": "SOEDESCO Publishing",
+      "releaseDate": "2026-01-30"
+    },
+    {
+      "id": "gfs-ppsa34175",
+      "title": "Portrait of a Torn",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202511/0922/96c2cbaf087770b671f4857b5297ce7cdd262985bd7ea8d2.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202511/0922/96c2cbaf087770b671f4857b5297ce7cdd262985bd7ea8d2.png",
+      "addedAt": "2026-12-12T18:20:36+00:00",
+      "publisher": "Firenut Consulting S.L.",
+      "releaseDate": "2026-03-05"
+    },
+    {
+      "id": "gfs-ppsa32313",
+      "title": "Project Songbird",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202603/1613/b9e9cbd4bd262284e46a38f083471f3edc94182313057993.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202603/1613/b9e9cbd4bd262284e46a38f083471f3edc94182313057993.jpg",
+      "addedAt": "2026-12-12T18:20:45+00:00",
+      "publisher": "PdPartid@games",
+      "releaseDate": "2026-03-26"
+    },
+    {
+      "id": "gfs-ppsa35411",
+      "title": "The Alighieri Circle: Dante's Bloodline",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202601/1214/17117ccf4c7ea0b1e32526f9dad79b1e84473bf81e4671a3.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202601/1214/17117ccf4c7ea0b1e32526f9dad79b1e84473bf81e4671a3.jpg",
+      "addedAt": "2026-12-12T18:20:53+00:00",
+      "publisher": "Entalto Games SL",
+      "releaseDate": "2026-09-10"
+    },
+    {
+      "id": "gfs-ppsa06712",
+      "title": "JUSTICE SUCKS",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202208/0815/eowe0gA5VryuraPrJGwFMU7G.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202208/0815/eowe0gA5VryuraPrJGwFMU7G.png",
+      "addedAt": "2026-12-12T18:21:00+00:00",
+      "publisher": "tinyBuild GAMES",
+      "releaseDate": "2022-09-08"
+    },
+    {
+      "id": "gfs-ppsa24485",
+      "title": "Taboo Trial",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202410/1108/57d5d01064ffed70ed09795bcfce25822ada13d1a714c2bf.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202410/1108/57d5d01064ffed70ed09795bcfce25822ada13d1a714c2bf.jpg",
+      "addedAt": "2026-12-12T18:21:08+00:00",
+      "publisher": "HAPPY PLAYER PTE. LTD.",
+      "releaseDate": "2024-10-21"
+    },
+    {
+      "id": "gfs-ppsa25595",
+      "title": "Noctuary",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202506/1818/e1afdf357c019a55b45b4078e75e6b08794e58364ba500ae.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202506/1818/e1afdf357c019a55b45b4078e75e6b08794e58364ba500ae.jpg",
+      "addedAt": "2026-12-12T18:21:16+00:00",
+      "publisher": "Serenity Forge",
+      "releaseDate": "2025-07-30"
+    },
+    {
+      "id": "gfs-ppsa32175",
+      "title": "GODBREAKERS",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202507/2913/6f55e0b0028f4e8181e5ca1995564b00e48c77d7b811be33.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202507/2913/6f55e0b0028f4e8181e5ca1995564b00e48c77d7b811be33.png",
+      "addedAt": "2026-12-12T18:21:24+00:00",
+      "publisher": "Thunderful Publishing AB",
+      "releaseDate": "2025-10-23"
+    },
+    {
+      "id": "gfs-ppsa21720",
+      "title": "Unholy",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202403/2514/70337261c372bd8df9b0b22f73b091087320171bbf30a5dd.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202403/2514/70337261c372bd8df9b0b22f73b091087320171bbf30a5dd.jpg",
+      "addedAt": "2026-12-12T18:21:31+00:00",
+      "publisher": "Duality S.A.",
+      "releaseDate": "2024-09-13"
+    },
+    {
+      "id": "gfs-ppsa32745",
+      "title": "Incantation",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202602/1008/4068658be38fba4b48b6396a5a206ec57e5735e4d13fb627.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202602/1008/4068658be38fba4b48b6396a5a206ec57e5735e4d13fb627.png",
+      "addedAt": "2026-12-12T18:21:39+00:00",
+      "publisher": "EastAsiaSoft",
+      "releaseDate": "2026-04-08"
+    },
+    {
+      "id": "gfs-ppsa17911",
+      "title": "Way of the Hunter 2",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202602/2617/71f5efcf07e721f0a0f9deed7d1bfe427e753c34ae32dd41.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202602/2617/71f5efcf07e721f0a0f9deed7d1bfe427e753c34ae32dd41.jpg",
+      "addedAt": "2026-12-12T18:21:47+00:00",
+      "publisher": "THQ NORDIC GMBH",
+      "releaseDate": "2026-09-29"
+    },
+    {
+      "id": "gfs-ppsa27946",
+      "title": "MADO MONOGATARI: Fia and the Wondrous Academy",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202506/0312/0ac490dee181aa573183831ad261d3bb9cbc9238ed6ceff6.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202506/0312/0ac490dee181aa573183831ad261d3bb9cbc9238ed6ceff6.jpg",
+      "addedAt": "2026-12-12T18:22:02+00:00",
+      "publisher": "Idea Factory International Inc.",
+      "releaseDate": "2025-07-29"
+    },
+    {
+      "id": "gfs-ppsa27188",
+      "title": "PAW Patrol™ Rescue Wheels™: Championship",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202506/1013/f0df90c2fd1856f436f47be52918c3e3252b137726bca357.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202506/1013/f0df90c2fd1856f436f47be52918c3e3252b137726bca357.jpg",
+      "addedAt": "2026-12-12T18:22:10+00:00",
+      "publisher": "Outright Games LLC",
+      "releaseDate": "2025-10-24"
+    },
+    {
+      "id": "gfs-ppsa25391",
+      "title": "Scholar's Mate",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202405/1307/c7bd712420a077db4e8a8a648a4a9d8f634430fa08cccaf8.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202405/1307/c7bd712420a077db4e8a8a648a4a9d8f634430fa08cccaf8.jpg",
+      "addedAt": "2026-12-12T18:22:18+00:00",
+      "publisher": "JanduSoft S.L.",
+      "releaseDate": "2024-07-04"
+    },
+    {
+      "id": "gfs-ppsa29381",
+      "title": "ANOMALITH",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202604/2706/866f5527fe710161d7c0009bd76df00f252fa846f6294093.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202604/2706/866f5527fe710161d7c0009bd76df00f252fa846f6294093.png",
+      "addedAt": "2026-12-12T18:22:26+00:00",
+      "publisher": "FURYU CORP.",
+      "releaseDate": "2026-10-28"
+    },
+    {
+      "id": "gfs-ppsa31124",
+      "title": "The Axis Unseen",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202506/0906/e2fd8fa3361720921c6c7dbe9889ae203dc8313b095e9879.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202506/0906/e2fd8fa3361720921c6c7dbe9889ae203dc8313b095e9879.jpg",
+      "addedAt": "2026-12-12T18:22:33+00:00",
+      "publisher": "Dark Product",
+      "releaseDate": "2025-12-04"
+    },
+    {
+      "id": "gfs-ppsa29326",
+      "title": "WiZmans World Re;Try",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202601/2214/51428f3cb3a7e4fed4587b0d07917fd93c4109a105968d8b.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202601/2214/51428f3cb3a7e4fed4587b0d07917fd93c4109a105968d8b.png",
+      "addedAt": "2026-12-12T18:22:41+00:00",
+      "publisher": "Clear River Games AB",
+      "releaseDate": "2026-02-19"
+    },
+    {
+      "id": "gfs-ppsa28676",
+      "title": "PAW Patrol™: Dino World",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202603/2315/f98ffb3afcc98f5870ad0951f6801005c5726d0ff11858bd.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202603/2315/f98ffb3afcc98f5870ad0951f6801005c5726d0ff11858bd.png",
+      "addedAt": "2026-12-12T18:22:49+00:00",
+      "publisher": "Outright Games LLC",
+      "releaseDate": "2026-07-31"
+    },
+    {
+      "id": "gfs-ppsa03482",
+      "title": "The Last Worker",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202304/2815/cf5ab7b16c6300c677d32fee0fcea9ddca361c0315964567.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202304/2815/cf5ab7b16c6300c677d32fee0fcea9ddca361c0315964567.jpg",
+      "addedAt": "2026-12-12T18:22:57+00:00",
+      "publisher": "WIRED PRODUCTIONS LIMITED",
+      "releaseDate": "2023-03-29"
+    },
+    {
+      "id": "gfs-ppsa27013",
+      "title": "ChromaGun 2: Dye Hard",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202504/0920/63ea4c5fc83f3b2ecbf457e91c767d678eb8f58e8808d6b0.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202504/0920/63ea4c5fc83f3b2ecbf457e91c767d678eb8f58e8808d6b0.png",
+      "addedAt": "2026-12-12T18:23:04+00:00",
+      "publisher": "PM Studios, Inc.",
+      "releaseDate": "2026-02-12"
+    },
+    {
+      "id": "gfs-ppsa19417",
+      "title": "Core Keeper",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202403/2510/9f00eb2c9c8c616e1adc7d7138525c515ab62b3ca8ea977f.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202403/2510/9f00eb2c9c8c616e1adc7d7138525c515ab62b3ca8ea977f.jpg",
+      "addedAt": "2026-12-12T18:23:12+00:00",
+      "publisher": "Fireshine Games",
+      "releaseDate": "2024-08-27"
+    },
+    {
+      "id": "gfs-ppsa13211",
+      "title": "Little Kitty, Big City",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202502/2613/b637817bb97fdfa3d5048f761c062a9773edd95cf3bcbd85.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202502/2613/b637817bb97fdfa3d5048f761c062a9773edd95cf3bcbd85.jpg",
+      "addedAt": "2026-12-12T18:23:20+00:00",
+      "publisher": "Double Dagger Studio, LLC",
+      "releaseDate": "2025-05-09"
+    },
+    {
+      "id": "gfs-ppsa11545",
+      "title": "Gord",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202303/1312/e2d5fa1f4705a22702e0dbbddd4bc32e0b712bbb702cae5f.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202303/1312/e2d5fa1f4705a22702e0dbbddd4bc32e0b712bbb702cae5f.jpg",
+      "addedAt": "2026-12-12T18:23:28+00:00",
+      "publisher": "Team17 Software Ltd.",
+      "releaseDate": "2023-08-17"
+    },
+    {
+      "id": "gfs-ppsa09794",
+      "title": "ONI : Road to be the Mightiest Oni",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202212/1309/ezGAtInQrbFfjhJuXDIAW77S.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202212/1309/ezGAtInQrbFfjhJuXDIAW77S.png",
+      "addedAt": "2026-12-12T18:23:35+00:00",
+      "publisher": "CLOUDED LEOPARD ENTERTAINMENT INC.",
+      "releaseDate": "2023-03-09"
+    },
+    {
+      "id": "gfs-ppsa22518",
+      "title": "Shovel Knight Dig",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202405/3006/0d5f5c1648a18222bc079ad647e52d12978c301a96279e06.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202405/3006/0d5f5c1648a18222bc079ad647e52d12978c301a96279e06.jpg",
+      "addedAt": "2026-12-12T18:23:43+00:00",
+      "publisher": "Yacht Club Games",
+      "releaseDate": "2025-05-15"
+    },
+    {
+      "id": "gfs-ppsa20648",
+      "title": "BIT.TRIP RERUNNER",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202402/2020/bb034a85cfab7b612da5f65f6caab8f7654a454a43c0c4f5.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202402/2020/bb034a85cfab7b612da5f65f6caab8f7654a454a43c0c4f5.jpg",
+      "addedAt": "2026-12-12T18:23:59+00:00",
+      "publisher": "Choice Provisions",
+      "releaseDate": "2024-05-14"
+    },
+    {
+      "id": "gfs-ppsa23845",
+      "title": "Azura's Crystals",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202409/2103/0dd5d438c22ef8ca55cf9da53c1f62cbcb61e5e787e6ccc9.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202409/2103/0dd5d438c22ef8ca55cf9da53c1f62cbcb61e5e787e6ccc9.jpg",
+      "addedAt": "2026-12-12T18:24:07+00:00",
+      "publisher": "SOFT SOURCE PTE LTD",
+      "releaseDate": "2024-12-11"
+    },
+    {
+      "id": "gfs-cusa32519",
+      "title": "The Last Cube",
+      "platform": "ps4",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202112/2914/w5ZtBuZ1wt6xziSaFvitb2HQ.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202112/2914/w5ZtBuZ1wt6xziSaFvitb2HQ.png",
+      "addedAt": "2026-12-12T18:24:14+00:00",
+      "publisher": "IMPROX GAMES",
+      "releaseDate": "2022-03-10"
+    },
+    {
+      "id": "gfs-ppsa04591",
+      "title": "Crisis Wing",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202108/2508/5VJwa2TderEksxp2WU9JD9x8.png",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202108/2508/5VJwa2TderEksxp2WU9JD9x8.png",
+      "addedAt": "2026-12-12T18:24:21+00:00",
+      "publisher": "EastAsiaSoft",
+      "releaseDate": "2021-09-22"
+    },
+    {
+      "id": "gfs-ppsa07358",
+      "title": "Thumper",
+      "platform": "ps5",
+      "artworkLayout": "ambient",
+      "cover": "https://image.api.playstation.com/vulcan/ap/rnd/202212/1404/Ok4a5NBsrwrZQ9Lpqiv3xHUk.jpg",
+      "hero": "https://image.api.playstation.com/vulcan/ap/rnd/202212/1404/Ok4a5NBsrwrZQ9Lpqiv3xHUk.jpg",
+      "addedAt": "2026-12-12T18:24:44+00:00",
+      "publisher": "Drool LLC",
+      "releaseDate": "2023-02-22"
+    }
+  ],
+  "releases": [
+    {
+      "id": "gfs-vf-5y2aWdHIJe",
+      "gameId": "gfs-ppsa32603",
+      "titleId": "PPSA32603",
+      "filename": "PPSA32603-app0.rar",
+      "url": "https://vikingfile.com/f/5y2aWdHIJe",
+      "browserUrl": "https://vikingfile.com/f/5y2aWdHIJe",
+      "sizeBytes": 15381291416,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1a1830f69de69d879dd1a4"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:20:28+00:00",
+        "url": "https://vikingfile.com/f/5y2aWdHIJe",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "5y2aWdHIJe",
+        "exists": true,
+        "filename": "PPSA32603-app0.rar",
+        "sizeBytes": 15381291416,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-3WVXNuq987",
+      "gameId": "gfs-ppsa34175",
+      "titleId": "PPSA34175",
+      "filename": "PPSA34175-app0.rar",
+      "url": "https://vikingfile.com/f/3WVXNuq987",
+      "browserUrl": "https://vikingfile.com/f/3WVXNuq987",
+      "sizeBytes": 6245293258,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1a386ef69de69d879dd1a5"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:20:36+00:00",
+        "url": "https://vikingfile.com/f/3WVXNuq987",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "3WVXNuq987",
+        "exists": true,
+        "filename": "PPSA34175-app0.rar",
+        "sizeBytes": 6245293258,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-NQ0WR4PdXk",
+      "gameId": "gfs-ppsa32313",
+      "titleId": "PPSA32313",
+      "filename": "PPSA32313-app0.rar",
+      "url": "https://vikingfile.com/f/NQ0WR4PdXk",
+      "browserUrl": "https://vikingfile.com/f/NQ0WR4PdXk",
+      "sizeBytes": 4766876592,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1a6580f69de69d879dd1a6"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:20:45+00:00",
+        "url": "https://vikingfile.com/f/NQ0WR4PdXk",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "NQ0WR4PdXk",
+        "exists": true,
+        "filename": "PPSA32313-app0.rar",
+        "sizeBytes": 4766876592,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-MvkykOGoPH",
+      "gameId": "gfs-ppsa35411",
+      "titleId": "PPSA35411",
+      "filename": "PPSA35411-app0.rar",
+      "url": "https://vikingfile.com/f/MvkykOGoPH",
+      "browserUrl": "https://vikingfile.com/f/MvkykOGoPH",
+      "sizeBytes": 11077597191,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1a6bb0f69de69d879dd1a7"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:20:53+00:00",
+        "url": "https://vikingfile.com/f/MvkykOGoPH",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "MvkykOGoPH",
+        "exists": true,
+        "filename": "PPSA35411-app0.rar",
+        "sizeBytes": 11077597191,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-Ijes9f4Yln",
+      "gameId": "gfs-ppsa06712",
+      "titleId": "PPSA06712",
+      "filename": "PPSA06712-app.rar",
+      "url": "https://vikingfile.com/f/Ijes9f4Yln",
+      "browserUrl": "https://vikingfile.com/f/Ijes9f4Yln",
+      "sizeBytes": 1289627190,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1baf3bc322a0fb7f0e1f77"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:00+00:00",
+        "url": "https://vikingfile.com/f/Ijes9f4Yln",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "Ijes9f4Yln",
+        "exists": true,
+        "filename": "PPSA06712-app.rar",
+        "sizeBytes": 1289627190,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-6xzYNC80xY",
+      "gameId": "gfs-ppsa24485",
+      "titleId": "PPSA24485",
+      "filename": "PPSA24485-app.rar",
+      "url": "https://vikingfile.com/f/6xzYNC80xY",
+      "browserUrl": "https://vikingfile.com/f/6xzYNC80xY",
+      "sizeBytes": 4267994025,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1baff4c322a0fb7f0e1f78"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:08+00:00",
+        "url": "https://vikingfile.com/f/6xzYNC80xY",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "6xzYNC80xY",
+        "exists": true,
+        "filename": "PPSA24485-app.rar",
+        "sizeBytes": 4267994025,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-ig8vY2OAMq",
+      "gameId": "gfs-ppsa25595",
+      "titleId": "PPSA25595",
+      "filename": "PPSA25595-app.rar",
+      "url": "https://vikingfile.com/f/ig8vY2OAMq",
+      "browserUrl": "https://vikingfile.com/f/ig8vY2OAMq",
+      "sizeBytes": 14552738806,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1bb091c322a0fb7f0e1f79"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:16+00:00",
+        "url": "https://vikingfile.com/f/ig8vY2OAMq",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "ig8vY2OAMq",
+        "exists": true,
+        "filename": "PPSA25595-app.rar",
+        "sizeBytes": 14552738806,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-pyxXSjxa7H",
+      "gameId": "gfs-ppsa32175",
+      "titleId": "PPSA32175",
+      "filename": "PPSA32175-app.rar",
+      "url": "https://vikingfile.com/f/pyxXSjxa7H",
+      "browserUrl": "https://vikingfile.com/f/pyxXSjxa7H",
+      "sizeBytes": 3239879159,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1bb13bc322a0fb7f0e1f7a"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:24+00:00",
+        "url": "https://vikingfile.com/f/pyxXSjxa7H",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "pyxXSjxa7H",
+        "exists": true,
+        "filename": "PPSA32175-app.rar",
+        "sizeBytes": 3239879159,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-VALdw65Ccz",
+      "gameId": "gfs-ppsa21720",
+      "titleId": "PPSA21720",
+      "filename": "PPSA21720-app0.rar",
+      "url": "https://vikingfile.com/f/VALdw65Ccz",
+      "browserUrl": "https://vikingfile.com/f/VALdw65Ccz",
+      "sizeBytes": 17445189650,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1be427c322a0fb7f0e1f7b"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:31+00:00",
+        "url": "https://vikingfile.com/f/VALdw65Ccz",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "VALdw65Ccz",
+        "exists": true,
+        "filename": "PPSA21720-app0.rar",
+        "sizeBytes": 17445189650,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-YDRO0VxerN",
+      "gameId": "gfs-ppsa32745",
+      "titleId": "PPSA32745",
+      "filename": "PPSA32745-app0.rar",
+      "url": "https://vikingfile.com/f/YDRO0VxerN",
+      "browserUrl": "https://vikingfile.com/f/YDRO0VxerN",
+      "sizeBytes": 11500676411,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1be4d9c322a0fb7f0e1f7c"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:39+00:00",
+        "url": "https://vikingfile.com/f/YDRO0VxerN",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "YDRO0VxerN",
+        "exists": true,
+        "filename": "PPSA32745-app0.rar",
+        "sizeBytes": 11500676411,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-nZ4HipdFyU",
+      "gameId": "gfs-ppsa17911",
+      "titleId": "PPSA17911",
+      "filename": "Way of the Hunter II 1.00 (PPSA17911).rar",
+      "url": "https://vikingfile.com/f/nZ4HipdFyU",
+      "browserUrl": "https://vikingfile.com/f/nZ4HipdFyU",
+      "sizeBytes": 28889214820,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1b1550c322a0fb7f0e1f76"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:47+00:00",
+        "url": "https://vikingfile.com/f/nZ4HipdFyU",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "nZ4HipdFyU",
+        "exists": true,
+        "filename": "Way of the Hunter II 1.00 (PPSA17911).rar",
+        "sizeBytes": 28889214820,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-UG9B5BtioK",
+      "gameId": "gfs-ppsa17911",
+      "titleId": "PPSA17911",
+      "filename": "[Way of the Hunter 2]-[PPSA17911].rar",
+      "url": "https://vikingfile.com/f/UG9B5BtioK",
+      "browserUrl": "https://vikingfile.com/f/UG9B5BtioK",
+      "sizeBytes": 33303683931,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1b14fdc322a0fb7f0e1f75"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:21:55+00:00",
+        "url": "https://vikingfile.com/f/UG9B5BtioK",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "UG9B5BtioK",
+        "exists": true,
+        "filename": "[Way of the Hunter 2]-[PPSA17911].rar",
+        "sizeBytes": 33303683931,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-FaGCWFoAni",
+      "gameId": "gfs-ppsa27946",
+      "titleId": "PPSA27946",
+      "filename": "PPSA27946-app.rar",
+      "url": "https://vikingfile.com/f/FaGCWFoAni",
+      "browserUrl": "https://vikingfile.com/f/FaGCWFoAni",
+      "sizeBytes": 2189852258,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b19c143f69de69d879dd1a3"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:02+00:00",
+        "url": "https://vikingfile.com/f/FaGCWFoAni",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "FaGCWFoAni",
+        "exists": true,
+        "filename": "PPSA27946-app.rar",
+        "sizeBytes": 2189852258,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-G0cclHwozt",
+      "gameId": "gfs-ppsa27188",
+      "titleId": "PPSA27188",
+      "filename": "PPSA27188-app.rar",
+      "url": "https://vikingfile.com/f/G0cclHwozt",
+      "browserUrl": "https://vikingfile.com/f/G0cclHwozt",
+      "sizeBytes": 3442649496,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b19c0c7f69de69d879dd1a2"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:10+00:00",
+        "url": "https://vikingfile.com/f/G0cclHwozt",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "G0cclHwozt",
+        "exists": true,
+        "filename": "PPSA27188-app.rar",
+        "sizeBytes": 3442649496,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-XLoDEaBbU0",
+      "gameId": "gfs-ppsa25391",
+      "titleId": "PPSA25391",
+      "filename": "PPSA25391-app0.rar",
+      "url": "https://vikingfile.com/f/XLoDEaBbU0",
+      "browserUrl": "https://vikingfile.com/f/XLoDEaBbU0",
+      "sizeBytes": 5317348399,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1920d91d281e72e9cd7c0e"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:18+00:00",
+        "url": "https://vikingfile.com/f/XLoDEaBbU0",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "XLoDEaBbU0",
+        "exists": true,
+        "filename": "PPSA25391-app0.rar",
+        "sizeBytes": 5317348399,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-PoPQRYDFN1",
+      "gameId": "gfs-ppsa29381",
+      "titleId": "PPSA29381",
+      "filename": "PPSA29381-app0.rar",
+      "url": "https://vikingfile.com/f/PoPQRYDFN1",
+      "browserUrl": "https://vikingfile.com/f/PoPQRYDFN1",
+      "sizeBytes": 20988982560,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b191eb01d281e72e9cd7c0d"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:26+00:00",
+        "url": "https://vikingfile.com/f/PoPQRYDFN1",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "PoPQRYDFN1",
+        "exists": true,
+        "filename": "PPSA29381-app0.rar",
+        "sizeBytes": 20988982560,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-eHynjefLZZ",
+      "gameId": "gfs-ppsa31124",
+      "titleId": "PPSA31124",
+      "filename": "PPSA31124-app0.rar",
+      "url": "https://vikingfile.com/f/eHynjefLZZ",
+      "browserUrl": "https://vikingfile.com/f/eHynjefLZZ",
+      "sizeBytes": 20417508676,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b191d661d281e72e9cd7c0c"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:33+00:00",
+        "url": "https://vikingfile.com/f/eHynjefLZZ",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "eHynjefLZZ",
+        "exists": true,
+        "filename": "PPSA31124-app0.rar",
+        "sizeBytes": 20417508676,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-Ht0PDpXCqO",
+      "gameId": "gfs-ppsa29326",
+      "titleId": "PPSA29326",
+      "filename": "PPSA29326-app.rar",
+      "url": "https://vikingfile.com/f/Ht0PDpXCqO",
+      "browserUrl": "https://vikingfile.com/f/Ht0PDpXCqO",
+      "sizeBytes": 1638760942,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b18a71b1d281e72e9cd7c0b"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:41+00:00",
+        "url": "https://vikingfile.com/f/Ht0PDpXCqO",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "Ht0PDpXCqO",
+        "exists": true,
+        "filename": "PPSA29326-app.rar",
+        "sizeBytes": 1638760942,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-cha8z7HR0Q",
+      "gameId": "gfs-ppsa28676",
+      "titleId": "PPSA28676",
+      "filename": "PPSA28676-app.rar",
+      "url": "https://vikingfile.com/f/cha8z7HR0Q",
+      "browserUrl": "https://vikingfile.com/f/cha8z7HR0Q",
+      "sizeBytes": 2938800027,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b18a6861d281e72e9cd7c0a"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:49+00:00",
+        "url": "https://vikingfile.com/f/cha8z7HR0Q",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "cha8z7HR0Q",
+        "exists": true,
+        "filename": "PPSA28676-app.rar",
+        "sizeBytes": 2938800027,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-ymKIyS6OnK",
+      "gameId": "gfs-ppsa03482",
+      "titleId": "PPSA03482",
+      "filename": "[The Last Worker]-[PPSA03482].rar",
+      "url": "https://vikingfile.com/f/ymKIyS6OnK",
+      "browserUrl": "https://vikingfile.com/f/ymKIyS6OnK",
+      "sizeBytes": 3577654237,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1703d5d31b22328f4bfdcb"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:22:57+00:00",
+        "url": "https://vikingfile.com/f/ymKIyS6OnK",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "ymKIyS6OnK",
+        "exists": true,
+        "filename": "[The Last Worker]-[PPSA03482].rar",
+        "sizeBytes": 3577654237,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-shMpODEKt7",
+      "gameId": "gfs-ppsa27013",
+      "titleId": "PPSA27013",
+      "filename": "PPSA27013-app.rar",
+      "url": "https://vikingfile.com/f/shMpODEKt7",
+      "browserUrl": "https://vikingfile.com/f/shMpODEKt7",
+      "sizeBytes": 9607708478,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b16f08ed31b22328f4bfdca"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:04+00:00",
+        "url": "https://vikingfile.com/f/shMpODEKt7",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "shMpODEKt7",
+        "exists": true,
+        "filename": "PPSA27013-app.rar",
+        "sizeBytes": 9607708478,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-tGvot73yF1",
+      "gameId": "gfs-ppsa19417",
+      "titleId": "PPSA19417",
+      "filename": "PPSA19417-app.rar",
+      "url": "https://vikingfile.com/f/tGvot73yF1",
+      "browserUrl": "https://vikingfile.com/f/tGvot73yF1",
+      "sizeBytes": 617219697,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b161274d31b22328f4bfdc7"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:12+00:00",
+        "url": "https://vikingfile.com/f/tGvot73yF1",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "tGvot73yF1",
+        "exists": true,
+        "filename": "PPSA19417-app.rar",
+        "sizeBytes": 617219697,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-xIqN1ytiwh",
+      "gameId": "gfs-ppsa13211",
+      "titleId": "PPSA13211",
+      "filename": "PPSA13211-app.rar",
+      "url": "https://vikingfile.com/f/xIqN1ytiwh",
+      "browserUrl": "https://vikingfile.com/f/xIqN1ytiwh",
+      "sizeBytes": 678692648,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b16107cd31b22328f4bfdc6"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:20+00:00",
+        "url": "https://vikingfile.com/f/xIqN1ytiwh",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "xIqN1ytiwh",
+        "exists": true,
+        "filename": "PPSA13211-app.rar",
+        "sizeBytes": 678692648,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-73F4Hx7GrV",
+      "gameId": "gfs-ppsa11545",
+      "titleId": "PPSA11545",
+      "filename": "PPSA11545-app.rar",
+      "url": "https://vikingfile.com/f/73F4Hx7GrV",
+      "browserUrl": "https://vikingfile.com/f/73F4Hx7GrV",
+      "sizeBytes": 11258231891,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b160ee4d31b22328f4bfdc5"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:28+00:00",
+        "url": "https://vikingfile.com/f/73F4Hx7GrV",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "73F4Hx7GrV",
+        "exists": true,
+        "filename": "PPSA11545-app.rar",
+        "sizeBytes": 11258231891,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-ULLX3IziYG",
+      "gameId": "gfs-ppsa09794",
+      "titleId": "PPSA09794",
+      "filename": "PPSA09794-app.rar",
+      "url": "https://vikingfile.com/f/ULLX3IziYG",
+      "browserUrl": "https://vikingfile.com/f/ULLX3IziYG",
+      "sizeBytes": 800294456,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b15fe37d31b22328f4bfdc4"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:35+00:00",
+        "url": "https://vikingfile.com/f/ULLX3IziYG",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "ULLX3IziYG",
+        "exists": true,
+        "filename": "PPSA09794-app.rar",
+        "sizeBytes": 800294456,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-gQi9DNvy3x",
+      "gameId": "gfs-ppsa22518",
+      "titleId": "PPSA22518",
+      "filename": "PPSA22518-app0_Shovel_Knight_Dig.rar",
+      "url": "https://vikingfile.com/f/gQi9DNvy3x",
+      "browserUrl": "https://vikingfile.com/f/gQi9DNvy3x",
+      "sizeBytes": 347307725,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b159056d66d466fd80a6762"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:43+00:00",
+        "url": "https://vikingfile.com/f/gQi9DNvy3x",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "gQi9DNvy3x",
+        "exists": true,
+        "filename": "PPSA22518-app0_Shovel_Knight_Dig.rar",
+        "sizeBytes": 347307725,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-GNjKSmBPQg",
+      "gameId": "gfs-ppsa22518",
+      "titleId": "PPSA22518",
+      "filename": "PPSA22518-app0_Shovel_Knight_Dig.rar",
+      "url": "https://vikingfile.com/f/GNjKSmBPQg",
+      "browserUrl": "https://vikingfile.com/f/GNjKSmBPQg",
+      "sizeBytes": 347307725,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b159056d66d466fd80a6762"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:51+00:00",
+        "url": "https://vikingfile.com/f/GNjKSmBPQg",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "GNjKSmBPQg",
+        "exists": true,
+        "filename": "PPSA22518-app0_Shovel_Knight_Dig.rar",
+        "sizeBytes": 347307725,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-AGJVkkou24",
+      "gameId": "gfs-ppsa20648",
+      "titleId": "PPSA20648",
+      "filename": "PPSA20648-app0_BIT.TRIP_RERUNNER.rar",
+      "url": "https://vikingfile.com/f/AGJVkkou24",
+      "browserUrl": "https://vikingfile.com/f/AGJVkkou24",
+      "sizeBytes": 735660364,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b158f57d66d466fd80a6761"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:23:59+00:00",
+        "url": "https://vikingfile.com/f/AGJVkkou24",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "AGJVkkou24",
+        "exists": true,
+        "filename": "PPSA20648-app0_BIT.TRIP_RERUNNER.rar",
+        "sizeBytes": 735660364,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-LhWpSVHpO3",
+      "gameId": "gfs-ppsa23845",
+      "titleId": "PPSA23845",
+      "filename": "PPSA23845-app.rar",
+      "url": "https://vikingfile.com/f/LhWpSVHpO3",
+      "browserUrl": "https://vikingfile.com/f/LhWpSVHpO3",
+      "sizeBytes": 4420116889,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b138a300cebe4510cf70b1a"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:24:07+00:00",
+        "url": "https://vikingfile.com/f/LhWpSVHpO3",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "LhWpSVHpO3",
+        "exists": true,
+        "filename": "PPSA23845-app.rar",
+        "sizeBytes": 4420116889,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-FvmVt7H77k",
+      "gameId": "gfs-cusa32519",
+      "titleId": "CUSA32519",
+      "filename": "The Last Cube.rar",
+      "url": "https://vikingfile.com/f/FvmVt7H77k",
+      "browserUrl": "https://vikingfile.com/f/FvmVt7H77k",
+      "sizeBytes": 1743177345,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1459ff0cebe4510cf70b1b"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:24:14+00:00",
+        "url": "https://vikingfile.com/f/FvmVt7H77k",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "FvmVt7H77k",
+        "exists": true,
+        "filename": "The Last Cube.rar",
+        "sizeBytes": 1743177345,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-h8IwSsQ8oA",
+      "gameId": "gfs-ppsa04591",
+      "titleId": "PPSA04591",
+      "filename": "[Crisis Wing]-[PPSA04591].rar",
+      "url": "https://vikingfile.com/f/h8IwSsQ8oA",
+      "browserUrl": "https://vikingfile.com/f/h8IwSsQ8oA",
+      "sizeBytes": 193710279,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b1038fff2ba1b3024130b3e"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:24:21+00:00",
+        "url": "https://vikingfile.com/f/h8IwSsQ8oA",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "h8IwSsQ8oA",
+        "exists": true,
+        "filename": "[Crisis Wing]-[PPSA04591].rar",
+        "sizeBytes": 193710279,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    },
+    {
+      "id": "gfs-vf-Lf644TGKRD",
+      "gameId": "gfs-ppsa07358",
+      "titleId": "PPSA07358",
+      "filename": "[Thumper]-[PPSA07358].rar",
+      "url": "https://vikingfile.com/f/Lf644TGKRD",
+      "browserUrl": "https://vikingfile.com/f/Lf644TGKRD",
+      "sizeBytes": 184813251,
+      "sourceId": "vikingfile",
+      "provider": "Vikingfile",
+      "sha256": "",
+      "format": "Unknown",
+      "compression": "rar",
+      "archiveContents": "unverified",
+      "notes": "Imported from the GFS catalogue. Archive contents are checked during extraction.",
+      "importEvidence": {
+        "catalogue": "GFS",
+        "sourceUrl": "https://catalog.gfs-dlps.workers.dev/api/packages",
+        "entry": "6b0f6fda014f878d8f23ee73"
+      },
+      "verification": {
+        "kind": "file-metadata",
+        "checkedAt": "2026-12-12T18:24:44+00:00",
+        "url": "https://vikingfile.com/f/Lf644TGKRD",
+        "metadataUrl": "https://vikingfile.com/api/check-file",
+        "fileHash": "Lf644TGKRD",
+        "exists": true,
+        "filename": "[Thumper]-[PPSA07358].rar",
+        "sizeBytes": 184813251,
+        "method": "Public file listing; download is validated after user browser verification",
+        "consoleVerified": false
+      }
+    }
+  ]
+}

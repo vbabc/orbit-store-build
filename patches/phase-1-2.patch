@@ -1,0 +1,2690 @@
+diff --git a/Makefile b/Makefile
+index 752aa65..4112e92 100644
+--- a/Makefile
++++ b/Makefile
+@@ -21,6 +21,13 @@ HOST_ARCHIVE_LIBS := build/sqlite-host.o -L/usr/local/lib -l:libarchive.a -llzma
+ PAYLOAD_LIBS := -L$(PS5_LIB)/lib -lcurl -lmicrohttpd -lssl -lcrypto $(ARCHIVE_LIBS) $(PS5_LAUNCHER_LIBS)
+ PS5_FS_WRAPS := -Wl,--wrap=openat -Wl,--wrap=mkdirat -Wl,--wrap=fstatat -Wl,--wrap=linkat -Wl,--wrap=renameat -Wl,--wrap=unlinkat -Wl,--wrap=futimens
+ .PHONY: host payload payload-core test-backend test-launcher test-payload-imports test-updates
++.PHONY: test-download-format
++test-download-format:
++	@mkdir -p build
++	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -D_DEFAULT_SOURCE -ffunction-sections -fdata-sections \
++		tests/download-policy.test.c backend/download_policy.c backend/firmware.c .deps/cjson/cJSON.c \
++		-Wl,--gc-sections -lm -o build/download-format-test
++	build/download-format-test
+ SQLITE_FLAGS := -O2 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_THREADSAFE=1 -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0
+ .deps/sqlite/sqlite3.c .deps/sqlite/sqlite3.h &: tools/build-sqlite.py
+ 	python3 tools/build-sqlite.py
+diff --git a/app/host/fixture.cpp b/app/host/fixture.cpp
+index 7ef91f1..099f699 100644
+--- a/app/host/fixture.cpp
++++ b/app/host/fixture.cpp
+@@ -474,7 +474,7 @@ std::string Fixture::jobs_json() const
+                                    : ",\"sourceId\":\"link\",\"linkHost\":" + json::quote(job.link_host) +
+                                          ",\"canReplaceLink\":true") +
+             (std::getenv("ORBIT_PREVIEW_FIRMWARE") != nullptr && job.status == "complete"
+-                ? ",\"maxFirmware\":\"11.60\",\"consoleFirmware\":\"13.60\",\"firmwareIssue\":\"ps5-package\","
++                ? ",\"requiredFirmware\":\"13.60\",\"consoleFirmware\":\"12.00\",\"firmwareIssue\":\"newer-firmware\","
+                   "\"installation\":{\"available\":true,\"state\":\"ready\",\"message\":\"\",\"packages\":[{"
+                   "\"id\":\"preview-package\",\"filename\":\"Quiet Harbour.pkg\",\"platform\":\"ps5\","
+                   "\"state\":\"ready\",\"message\":\"Ready to install.\"}]}" : "") + "}";
+@@ -751,7 +751,7 @@ http::Response Fixture::send(const http::Request &request)
+             ((power_enabled_ || mode_ == FixtureMode::power_countdown) ? "true" : "false") +
+             ",\"state\":" + json::quote(mode_ == FixtureMode::power_countdown ? "countdown" : power_enabled_ ? "waiting" : "off") +
+             ",\"seconds\":45,\"jobId\":" + json::quote(power_job_) + ",\"error\":\"\"},\"downloadConnections\":" + std::to_string(connections_) +
+-            ",\"spaceProtocol\":1}";
++            ",\"downloadFormatOrder\":" + format_order_ + ",\"spaceProtocol\":1}";
+         return response;
+     }
+     if (get && path == "/api/v1/sources")
+@@ -1126,7 +1126,24 @@ http::Response Fixture::send(const http::Request &request)
+             }
+             connections_ = static_cast<int>(connections);
+         }
+-        response.body = "{\"concurrentDownloads\":1,\"downloadConnections\":" + std::to_string(connections_) + "}";
++        if (!get && input["downloadFormatOrder"].is_array())
++        {
++            const auto &order = input["downloadFormatOrder"].items();
++            if (order.empty())
++                format_order_ = R"(["FPKG","PKG","LZ4","ZSTD","Game folder","FFPFSC","exFAT"])";
++            else
++            {
++                format_order_ = "[";
++                for (std::size_t i = 0; i < order.size(); ++i)
++                {
++                    if (i) format_order_ += ',';
++                    format_order_ += json::quote(order[i].as_string());
++                }
++                format_order_ += "]";
++            }
++        }
++        response.body = "{\"concurrentDownloads\":1,\"downloadConnections\":" + std::to_string(connections_) +
++                        ",\"downloadFormatOrder\":" + format_order_ + "}";
+         return response;
+     }
+     if (path == "/api/v1/settings/extraction")
+diff --git a/app/host/fixture.hpp b/app/host/fixture.hpp
+index 86a7c49..c72b875 100644
+--- a/app/host/fixture.hpp
++++ b/app/host/fixture.hpp
+@@ -124,6 +124,7 @@ class Fixture final : public http::Transport
+     bool delete_packages_ = false; // delete a package once it is installed
+     bool delete_archives_ = true, extract_archives_ = true; // /api/v1/settings/extraction
+     int connections_ = 8;          // connections per download
++    std::string format_order_ = R"(["FPKG","PKG","LZ4","ZSTD","Game folder","FFPFSC","exFAT"])";
+ };
+ 
+ } // namespace orbit::host
+diff --git a/app/src/orbit/api.cpp b/app/src/orbit/api.cpp
+index 2ce768b..3fac7f9 100644
+--- a/app/src/orbit/api.cpp
++++ b/app/src/orbit/api.cpp
+@@ -766,6 +766,18 @@ Result<std::string> Client::set_preferred_storage(std::string_view storage_id)
+     return result;
+ }
+ 
++Result<std::vector<std::string>> Client::set_download_format_order(std::string body)
++{
++    Result<std::vector<std::string>> result;
++    const auto response = send("POST", "/api/v1/settings/downloads", std::move(body));
++    if (fail(response, &result)) return result;
++    json::Value value;
++    if (json::parse(response.body, &value))
++        result.value = parse_system(value).download_format_order;
++    if (result.value.empty()) result.error = tr("Could not save the setting.");
++    return result;
++}
++
+ Result<int> Client::set_download_recovery(int field, int number)
+ {
+     Result<int> result;
+diff --git a/app/src/orbit/api.hpp b/app/src/orbit/api.hpp
+index d80f1b4..3438e35 100644
+--- a/app/src/orbit/api.hpp
++++ b/app/src/orbit/api.hpp
+@@ -191,6 +191,7 @@ class Client
+     Result<LinksStatus> links_status();
+     Result<int> set_download_limit(int limit);
+     Result<int> set_download_connections(int connections);
++    Result<std::vector<std::string>> set_download_format_order(std::string body);
+     Result<int> set_download_recovery(int field, int value);
+     Result<CatalogueStatus> catalogue_status();
+     Result<CatalogueStatus> refresh_catalogue();
+diff --git a/app/src/orbit/game_everything.cpp b/app/src/orbit/game_everything.cpp
+index 6370f0f..015ac9a 100644
+--- a/app/src/orbit/game_everything.cpp
++++ b/app/src/orbit/game_everything.cpp
+@@ -58,7 +58,8 @@ GamePage::EvPlan GamePage::ev_plan() const
+         return plan;
+     const Release &option = game->releases[static_cast<std::size_t>(std::clamp(option_, 0, static_cast<int>(game->releases.size()) - 1))];
+     const std::vector<EverythingRow> rows = everything_rows(*game, option, state.addons, state.library_games(),
+-                                                            look::prefs().download_source, look::prefs().download_format);
++                                                            look::prefs().download_source, look::prefs().download_format,
++                                                            state.system.download_format_order);
+     plan.summary = everything_summary(rows);
+     std::vector<const Release *> chosen;
+     for (const EverythingRow &r : rows)
+@@ -169,7 +170,8 @@ bool GamePage::ev_offered() const
+         return false;
+     const Release &option = game->releases[static_cast<std::size_t>(std::clamp(option_, 0, static_cast<int>(game->releases.size()) - 1))];
+     return everything_offered(everything_rows(*game, option, state.addons, state.library_games(),
+-                                              look::prefs().download_source, look::prefs().download_format));
++                                              look::prefs().download_source, look::prefs().download_format,
++                                              state.system.download_format_order));
+ }
+ 
+ void GamePage::ev_open()
+diff --git a/app/src/orbit/game_page.cpp b/app/src/orbit/game_page.cpp
+index 62dd3e1..fe203f0 100644
+--- a/app/src/orbit/game_page.cpp
++++ b/app/src/orbit/game_page.cpp
+@@ -107,6 +107,7 @@ void remember_choice(const Release &release)
+ void GamePage::open(const std::string &game_id, const BrowseFilters *filters)
+ {
+     game_id_ = game_id;
++    option_filters_ = filters ? *filters : BrowseFilters{};
+     xb_.index = 0;
+     xb_.snap();
+     xb_menu_.open = false;
+@@ -124,7 +125,8 @@ void GamePage::open(const std::string &game_id, const BrowseFilters *filters)
+     pn_scroll_ = 0.0f;
+     focus_ = 0;
+     const Game *game = ctx_.store.state().game(game_id_);
+-    option_ = game ? preferred_release(*game, filters, look::prefs().download_source, look::prefs().download_format) : 0;
++    const auto ranked = game ? ranked_options(*game) : std::vector<int>{};
++    option_ = ranked.empty() ? 0 : ranked.front();
+     sheet_ = Sheet::none;
+     download_again_ = waiting_ = torbox_ = false;
+     if (game && !game->releases.empty())
+@@ -476,7 +478,7 @@ GamePage::Layout GamePage::compose(hui::gfx::DrawList *list, Sheet sheet, bool f
+     else if (sheet == Sheet::source)
+     {
+         paragraph(game->releases.size()>1 ? tr("Choose a source and format for this game.") : tr("Available from your enabled sources."),116,y,1650);y+=22;
+-        for (int i=0;i<static_cast<int>(game->releases.size());++i)
++        for (int i : ranked_options(*game))
+         {
+             const auto &r=game->releases[static_cast<std::size_t>(i)];
+             const auto presence=release_state(r,state.jobs,state.library_games());
+@@ -1105,6 +1107,12 @@ std::vector<GamePage::XbItem> GamePage::crossbar_items() const
+     return items;
+ }
+ 
++std::vector<int> GamePage::ranked_options(const Game &game) const
++{
++    return ranked_release_indices(game, &option_filters_, look::prefs().download_source,
++                                  look::prefs().download_format, ctx_.store.state().system.download_format_order);
++}
++
+ std::vector<xb::MenuItem> GamePage::crossbar_choices(Slot slot) const
+ {
+     std::vector<xb::MenuItem> items;
+@@ -1116,7 +1124,7 @@ std::vector<xb::MenuItem> GamePage::crossbar_choices(Slot slot) const
+     const auto &release = game->releases[static_cast<std::size_t>(selected)];
+     const Offer now = offer(release);
+     if (slot == Slot::source)
+-        for (int i = 0; i < static_cast<int>(game->releases.size()); ++i)
++        for (int i : ranked_options(*game))
+         {
+             const auto &r = game->releases[static_cast<std::size_t>(i)];
+             const auto presence = release_state(r, state.jobs, state.library_games());
+@@ -1195,9 +1203,11 @@ Intent GamePage::update_crossbar(const InputFrame &input, float dt, Feedback &fe
+     else if (focused && xb_menu_.open)
+     {
+         const int chosen = xb_menu_.update(input, crossbar_choices(xb_choosing_), feedback);
+-        if (chosen >= 0)
+-            run(Slot::choice, chosen,
++        if (chosen >= 0) {
++            const int selected = xb_choosing_ == Slot::source ? ranked_options(*game)[chosen] : chosen;
++            run(Slot::choice, selected,
+                 xb_choosing_ == Slot::source ? Sheet::source : xb_choosing_ == Slot::delivery ? Sheet::delivery : Sheet::storage);
++        }
+     }
+     else if (focused)
+     {
+@@ -1534,7 +1544,10 @@ Intent GamePage::update_cinema(const InputFrame &input, float dt, Feedback &feed
+         cn_zone_ = zone;
+         // A row of choices starts on the chosen one.
+         if (zone == CnZone::versions)
+-            cn_at_[static_cast<int>(zone)] = option_;
++        {
++            const auto order = ranked_options(*game);
++            cn_at_[static_cast<int>(zone)] = static_cast<int>(std::find(order.begin(), order.end(), option_) - order.begin());
++        }
+         else if (zone == CnZone::delivery)
+             cn_at_[static_cast<int>(zone)] = torbox_ ? 1 : 0;
+         else if (zone == CnZone::drives)
+@@ -1650,7 +1663,7 @@ Intent GamePage::update_cinema(const InputFrame &input, float dt, Feedback &feed
+         else if (waiting_)
+             refuse(feedback, input);
+         else
+-            run(Slot::choice, at,
++            run(Slot::choice, cn_zone_ == CnZone::versions ? ranked_options(*game)[at] : at,
+                 cn_zone_ == CnZone::versions ? Sheet::source : cn_zone_ == CnZone::delivery ? Sheet::delivery : Sheet::storage);
+     }
+     return intent;
+@@ -1820,9 +1833,11 @@ void GamePage::draw_cinema(Frame &frame) const
+         return;
+     }
+     // Moving onto the versions or the drives turns the sheet to them.
++    const auto order = ranked_options(*game);
+     const auto version_card = [&](int i)
+     {
+-        const Release &r = game->releases[static_cast<std::size_t>(i)];
++        const int index = order[i];
++        const Release &r = game->releases[static_cast<std::size_t>(index)];
+         cn::Card card;
+         card.kicker = r.provider;
+         card.title = format_label(r);
+@@ -1832,7 +1847,7 @@ void GamePage::draw_cinema(Frame &frame) const
+             card.foot = tr(presence.label);
+         if (!firmware_label(r).empty())
+             card.foot += (card.foot.empty() ? "" : " \xC2\xB7 ") + firmware_label(r);
+-        card.chosen = i == option_;
++        card.chosen = index == option_;
+         card.focus = cn_zone_ == CnZone::versions && i == cn_at_[2];
+         card.enabled = !waiting_;
+         return card;
+@@ -1951,7 +1966,8 @@ void GamePage::draw_cinema(Frame &frame) const
+     {
+         // Three versions, the chosen one among them.
+         const int count = static_cast<int>(game->releases.size());
+-        const int first = std::clamp(option_ - 1, 0, std::max(0, count - 3));
++        const int selected = static_cast<int>(std::find(order.begin(), order.end(), option_) - order.begin());
++        const int first = std::clamp(selected - 1, 0, std::max(0, count - 3));
+         std::vector<cn::Card> cards;
+         for (int i = first; i < std::min(count, first + 3); ++i)
+             cards.push_back(version_card(i));
+@@ -2215,20 +2231,23 @@ pano::Page GamePage::panorama_page() const
+     if (!reading)
+     {
+         // Versions: three, then the rest under More versions.
+-        const int count = static_cast<int>(game->releases.size());
+-        const auto versions = [this, id, selected](int first, int size, std::string title)
++        const auto order = ranked_options(*game);
++        const int count = static_cast<int>(order.size());
++        const auto versions = [this, id, selected, &order](int first, int size, std::string title)
+         {
+             pano::Group g;
+             g.title = std::move(title);
+             g.pattern = pano::Pattern::wide;
+             g.size = size;
+-            g.fill = [this, id, selected, first](int i, pano::Tile &tile)
++            g.fill = [this, id, selected, first, order](int i, pano::Tile &tile)
+             {
+                 const auto &now_state = ctx_.store.state();
+                 const Game *game = now_state.game(id);
+                 if (game == nullptr)
+                     return;
+-                const int at = first + i;
++                const int at = order[first + i];
++                if (at >= static_cast<int>(game->releases.size()))
++                    return;
+                 const Release &r = game->releases[static_cast<std::size_t>(at)];
+                 tile.key = "ver:" + std::to_string(at);
+                 tile.kicker = r.provider;
+diff --git a/app/src/orbit/model.cpp b/app/src/orbit/model.cpp
+index 329aaee..5adcacf 100644
+--- a/app/src/orbit/model.cpp
++++ b/app/src/orbit/model.cpp
+@@ -243,6 +243,9 @@ System parse_system(const json::Value &value)
+     system.firmware = value.text("firmware");
+     const auto limit = value["concurrentDownloads"].as_int();
+     system.concurrent_downloads = limit >= 1 && limit <= 8 ? static_cast<int>(limit) : 1;
++    for (const auto &item : value["downloadFormatOrder"].items())
++        if (item.is_string() && !item.as_string().empty())
++            system.download_format_order.push_back(item.as_string());
+     for (std::size_t i = 0; i < download_settings.size(); ++i) {
+         const auto &setting = download_settings[i];
+         const auto &v = value[setting.key];
+@@ -484,8 +487,8 @@ std::vector<Release> parse_catalog(const json::Value &value)
+         release.browser_available = item.flag("browserAvailable");
+         release.direct_available = item.flag("directAvailable", true);
+         release.required_firmware = item.text("requiredFirmware");
+-        release.max_firmware = item.text("maxFirmware");
+-        release.firmware_issue = item.text("firmwareIssue");
++        if (item.text("firmwareIssue") == "newer-firmware")
++            release.firmware_issue = "newer-firmware";
+         release.mounter = item.text("mounter");
+         releases.push_back(std::move(release));
+     }
+@@ -538,8 +541,8 @@ std::vector<Job> parse_jobs(const json::Value &value)
+         job.verification = item.text("verification");
+         Release facts;
+         facts.required_firmware = item.text("requiredFirmware");
+-        facts.max_firmware = item.text("maxFirmware");
+-        facts.firmware_issue = item.text("firmwareIssue");
++        if (item.text("firmwareIssue") == "newer-firmware")
++            facts.firmware_issue = "newer-firmware";
+         facts.mounter = item.text("mounter");
+         job.firmware_note = firmware_warning(facts, item.text("consoleFirmware"));
+         // ShadowMount+ applies a backport only from backports/<TITLE_ID>/, not from inside the game's folder.
+@@ -549,7 +552,7 @@ std::vector<Job> parse_jobs(const json::Value &value)
+                                     {"place", std::string(tr("Library")) + " \xE2\x86\x92 " + std::string(tr("Files"))}});
+         if (job.firmware_note.empty() && item.text("firmwareSource") == "param")
+             job.firmware_note = tr("Game files declare firmware {version} or later. This does not confirm game compatibility.", {{"version", facts.required_firmware}});
+-        else if (job.firmware_note.empty() && (!facts.max_firmware.empty() || !facts.mounter.empty())) job.firmware_note = firmware_label(facts);
++        else if (job.firmware_note.empty() && !facts.mounter.empty()) job.firmware_note = firmware_label(facts);
+         job.delivery = item.text("delivery");
+         const auto &installation = item["installation"];
+         job.installation_available = installation.flag("available");
+@@ -1015,10 +1018,6 @@ std::vector<Game> group_games(const std::vector<Release> &releases)
+         }
+         game->releases.push_back(release);
+     }
+-    // Options that run on this PS5 first, so the first one shown is one that will.
+-    for (Game &game : games)
+-        std::stable_partition(game.releases.begin(), game.releases.end(),
+-                              [](const Release &r) { return r.firmware_issue.empty(); });
+     return games;
+ }
+ 
+@@ -1026,23 +1025,16 @@ std::string firmware_label(const Release &r)
+ {
+     if (r.mounter == "kraken" && r.firmware_issue.empty())
+         return tr("Runs with Kraken Mount");
+-    if (r.firmware_issue == "ps5-package")
+-        return tr("Needs firmware {version} or lower", {{"version", r.max_firmware}});
+     if (r.firmware_issue == "newer-firmware")
+         return tr("Needs firmware {version} or later", {{"version", r.required_firmware}});
+     std::string text;
+     if (!r.required_firmware.empty())
+         text = tr("Firmware {version} or later", {{"version", r.required_firmware}});
+-    if (!r.max_firmware.empty())
+-        text += (text.empty() ? "" : " \xC2\xB7 ") + tr("Firmware {version} or lower", {{"version", r.max_firmware}});
+     return text;
+ }
+ 
+ std::string firmware_warning(const Release &r, const std::string &current)
+ {
+-    if (r.firmware_issue == "ps5-package")
+-        return tr("This download needs firmware {version} or lower. This PS5 is on {current}.",
+-                  {{"version", r.max_firmware}, {"current", current}});
+     if (r.firmware_issue == "newer-firmware")
+         return tr("This download needs firmware {version} or later. This PS5 is on {current}.",
+                   {{"version", r.required_firmware}, {"current", current}});
+@@ -1341,28 +1333,37 @@ bool release_matches(const Release &release, const BrowseFilters &filters)
+                                                 : true;
+ }
+ 
+-int preferred_release(const Game &game, const BrowseFilters *filters, std::string_view last_source,
+-                      std::string_view last_format)
++static std::array<int, 3> release_rank(const Release &release, std::string_view last_source, std::string_view last_format,
++                                       const std::vector<std::string> &format_order)
+ {
+-    const bool filtered = filters && (!filters->sources.empty() || !filters->formats.empty() ||
+-                                      !filters->region.empty() || filters->size != SizeFilter::any);
+-    int best = 0;
+-    std::array<int, 3> best_rank{3, 3, 3};
++    const std::string format = release_format(release);
++    const int priority = format_order.empty() ? (format == "FPKG" ? 0 : 1)
++        : static_cast<int>(std::find(format_order.begin(), format_order.end(), format) - format_order.begin());
++    return {priority, !last_source.empty() && release.source_id == last_source ? (format == last_format ? 0 : 1) : 2,
++            release.browser_available ? 1 : 0};
++}
++
++std::vector<int> ranked_release_indices(const Game &game, const BrowseFilters *filters,
++                                        std::string_view last_source, std::string_view last_format,
++                                        const std::vector<std::string> &format_order)
++{
++    std::vector<int> indices;
++    std::vector<std::pair<bool, std::array<int, 3>>> ranks;
+     for (std::size_t i = 0; i < game.releases.size(); ++i)
+     {
+         const Release &r = game.releases[i];
+-        const std::array<int, 3> rank{
+-            filtered && release_matches(r, *filters) ? 0 : 1,
+-            !last_source.empty() && r.source_id == last_source ? (release_format(r) == last_format ? 0 : 1) : 2,
+-            r.browser_available ? 1 : 0,
+-        };
+-        if (rank < best_rank)
+-        {
+-            best_rank = rank;
+-            best = static_cast<int>(i);
+-        }
++        indices.push_back(static_cast<int>(i));
++        ranks.emplace_back(filters && !release_matches(r, *filters), release_rank(r, last_source, last_format, format_order));
+     }
+-    return best;
++    std::stable_sort(indices.begin(), indices.end(), [&](int a, int b) { return ranks[a] < ranks[b]; });
++    return indices;
++}
++
++int preferred_release(const Game &game, const BrowseFilters *filters, std::string_view last_source,
++                      std::string_view last_format, const std::vector<std::string> &format_order)
++{
++    const auto indices = ranked_release_indices(game, filters, last_source, last_format, format_order);
++    return indices.empty() ? 0 : indices.front();
+ }
+ 
+ namespace
+@@ -1841,21 +1842,16 @@ const Game *find_game(const std::vector<Game> &games, std::string_view id)
+ }
+ 
+ const Release *preferred_option(const Game &item, std::string_view title_id, std::string_view last_source,
+-                                std::string_view last_format)
++                                std::string_view last_format, const std::vector<std::string> &format_order)
+ {
+     const Release *best = nullptr;
+-    std::array<int, 3> best_rank{9, 9, 9};
++    std::array<int, 3> best_rank{};
+     for (const Release &r : item.releases)
+     {
+         if (!title_id.empty() && r.title_id != title_id)
+             continue;
+-        // As preferred_release() without Browse's filters, ones that run here first.
+-        const std::array<int, 3> rank{
+-            r.firmware_issue.empty() ? 0 : 1,
+-            !last_source.empty() && r.source_id == last_source ? (release_format(r) == last_format ? 0 : 1) : 2,
+-            r.browser_available ? 1 : 0,
+-        };
+-        if (rank < best_rank)
++        const auto rank = release_rank(r, last_source, last_format, format_order);
++        if (!best || rank < best_rank)
+         {
+             best_rank = rank;
+             best = &r;
+@@ -1866,7 +1862,7 @@ const Release *preferred_option(const Game &item, std::string_view title_id, std
+ 
+ std::vector<EverythingRow> everything_rows(const Game &game, const Release &option, const std::vector<Game> &addons,
+                                            const std::vector<LibraryGame> &library, std::string_view last_source,
+-                                           std::string_view last_format)
++                                           std::string_view last_format, const std::vector<std::string> &format_order)
+ {
+     std::vector<EverythingRow> rows;
+     if (option.title_id.empty() || !game.addon_id.empty())
+@@ -1886,7 +1882,7 @@ std::vector<EverythingRow> everything_rows(const Game &game, const Release &opti
+         for (const Release &r : addon.releases)
+             if (r.platform == option.platform)
+                 same.releases.push_back(r);
+-        const Release *pick = preferred_option(same, option.title_id, last_source, last_format);
++        const Release *pick = preferred_option(same, option.title_id, last_source, last_format, format_order);
+         if (pick == nullptr)
+             continue;
+         for (const Release &r : addon.releases)
+diff --git a/app/src/orbit/model.hpp b/app/src/orbit/model.hpp
+index 5bdc902..df5fc45 100644
+--- a/app/src/orbit/model.hpp
++++ b/app/src/orbit/model.hpp
+@@ -48,6 +48,7 @@ struct System
+     int download_connections = 8; // connections per download; unset on an older service
+     bool has_download_connections = false;
+     std::array<int, 4> download_recovery{3, 10, 60, 1};
++    std::vector<std::string> download_format_order; // Empty on an older service.
+     bool delete_archives = true; // Remove a ZIP/7z/RAR download once its files are in place.
+     // Off: new ZIP/7z/RAR downloads stay archives; unset on a service that always extracts.
+     bool extract_archives = true;
+@@ -150,8 +151,7 @@ struct Release : AddonInfo
+     // What the option needs from the console's firmware (src/firmware.ts). An option
+     // that won't run here keeps its place in the queue rules; it's labelled and listed last.
+     std::string required_firmware; // "10.xx"
+-    std::string max_firmware;      // "11.60" for PS5 packages
+-    std::string firmware_issue;    // "ps5-package", "newer-firmware" or empty
++    std::string firmware_issue;    // "newer-firmware" or empty
+     std::string mounter;           // "kraken": Kraken Mount runs this PS5 package as it is
+ 
+     bool browser_only() const
+@@ -737,11 +737,12 @@ long browse_count(const std::vector<Game> &games, const BrowseFilters &filters,
+ // (releaseMatches in src/browse.ts). The format name is the one Browse's filter lists.
+ bool release_matches(const Release &release, const BrowseFilters &filters);
+ std::string release_format(const Release &release);
+-// The option a game page starts on (src/downloadChoice.ts): one matching the Browse filters the
+-// game was found with, else the source and format downloaded last, else one without a provider
+-// page, then catalogue order.
++// Keep browser and TV defaults in sync, including Browse's explicit filters.
+ int preferred_release(const Game &game, const BrowseFilters *filters, std::string_view last_source,
+-                      std::string_view last_format);
++                      std::string_view last_format, const std::vector<std::string> &format_order = {});
++std::vector<int> ranked_release_indices(const Game &game, const BrowseFilters *filters,
++                                        std::string_view last_source, std::string_view last_format,
++                                        const std::vector<std::string> &format_order);
+ // A Browse tag's label (the catalogue's tags, browse.ts TAGS), or nullptr for a
+ // tag this build doesn't know; the labelled tags the games carry, in that order.
+ const char *tag_label(std::string_view tag);
+@@ -832,11 +833,9 @@ const char *job_view_label(JobView view);
+ // ---- Get everything ----
+ 
+ const Game *find_game(const std::vector<Game> &games, std::string_view id);
+-// The option of an add-on that a download uses: of those for title_id (all when empty), as
+-// preferred_release() chooses (the source and format downloaded last, else one without a
+-// provider page), ones that run here first. nullptr when none matches.
++// The highest-ranked option for title_id (all when empty), or nullptr when none matches.
+ const Release *preferred_option(const Game &item, std::string_view title_id, std::string_view last_source,
+-                                std::string_view last_format);
++                                std::string_view last_format, const std::vector<std::string> &format_order = {});
+ // One row of Get everything: the game itself or one DLC, each with the option it downloads.
+ struct EverythingRow
+ {
+@@ -853,7 +852,7 @@ struct EverythingRow
+ // option for that title ID on the same platform. References point into the arguments.
+ std::vector<EverythingRow> everything_rows(const Game &game, const Release &option, const std::vector<Game> &addons,
+                                            const std::vector<LibraryGame> &library, std::string_view last_source,
+-                                           std::string_view last_format);
++                                           std::string_view last_format, const std::vector<std::string> &format_order = {});
+ // Get everything is offered: the option has a DLC to get with it.
+ bool everything_offered(const std::vector<EverythingRow> &rows);
+ // "Game", "Royal Pack (DLC)".
+diff --git a/app/src/orbit/screens.hpp b/app/src/orbit/screens.hpp
+index bce7ed2..25d5643 100644
+--- a/app/src/orbit/screens.hpp
++++ b/app/src/orbit/screens.hpp
+@@ -1239,6 +1239,8 @@ class GamePage final : public Screen
+     bool ev_buttons_ = false; // Crossbar and Cinema: the focus is on the buttons
+     xb::Menu ev_menu_;        // Crossbar's card: its fade
+     std::string game_id_;
++    BrowseFilters option_filters_;
++    std::vector<int> ranked_options(const Game &game) const;
+     int option_ = 0;
+     int focus_ = 0;
+     Sheet sheet_ = Sheet::none;
+@@ -1572,6 +1574,9 @@ class SettingsScreen final : public Screen
+         download_recovery_more,
+         download_limit_less,
+         download_limit_more,
++        format_order_up,
++        format_order_down,
++        format_order_reset,
+         connections_less,
+         connections_more,
+         // Appearance (kept on this console only)
+@@ -1655,7 +1660,8 @@ class SettingsScreen final : public Screen
+     xb::View xb_;
+     xb::Menu xb_menu_;
+     bool xb_open_ = false; // inside a section, rather than on the list of them
+-    int xb_menu_kind_ = 0; // Default drive, limit, TV app, service, Interface, Ribbons, Motion, Accent, Art behind, Archive.org sign-out; 10-13 download settings, 14 connections, 15 language, 16 shutdown target
++    int xb_menu_kind_ = 0; // 10–13 download recovery, 14 connections, 15 language, 16 shutdown target, 17 format order.
++    int xb_format_index_ = 0;
+     int xb_band_ = 0;
+     ui::Ease xb_band_in_;
+ 
+diff --git a/app/src/orbit/settings.cpp b/app/src/orbit/settings.cpp
+index 77a3604..25ca2c8 100644
+--- a/app/src/orbit/settings.cpp
++++ b/app/src/orbit/settings.cpp
+@@ -790,6 +790,21 @@ void SettingsScreen::build_downloads(Pane &pane) const
+         pane.error(state.system.power_error);
+         if (result.setting == Setting::power) pane.error(result.error);
+     }
++    const auto &order = state.system.download_format_order;
++    if (!order.empty())
++    {
++        pane.rule();
++        pane.heading(tr("File format preference"));
++        for (int i = 0; i < static_cast<int>(order.size()); ++i)
++        {
++            pane.version_row(std::to_string(i + 1), tr(std::string_view(order[i])));
++            pane.buttons({{Kind::format_order_up, tr("↑ Move up"), ui::ButtonKind::secondary, !result.busy && i > 0, i},
++                          {Kind::format_order_down, tr("↓ Move down"), ui::ButtonKind::secondary,
++                           !result.busy && i + 1 < static_cast<int>(order.size()), i}});
++        }
++        pane.buttons({{Kind::format_order_reset, tr("Reset format order"), ui::ButtonKind::secondary, !result.busy}});
++        if (result.setting == Setting::download_format_order) pane.error(result.error);
++    }
+ }
+ 
+ // ---- Notifications (src/NotificationSetting.tsx) ----
+@@ -1513,6 +1528,22 @@ void SettingsScreen::activate(const Control &control, Intent &intent, Feedback &
+             if (limit >= 1 && limit <= 8) ctx_.store.set_download_limit(limit);
+         }
+         break;
++    case Kind::format_order_up:
++    case Kind::format_order_down:
++        if (!ctx_.store.setting_result().busy) {
++            auto order = state.system.download_format_order;
++            const int from = control.index;
++            const int to = from + (control.kind == Kind::format_order_up ? -1 : 1);
++            const int count = static_cast<int>(order.size());
++            if (from >= 0 && from < count && to >= 0 && to < count) {
++                std::swap(order[from], order[to]);
++                ctx_.store.set_download_format_order(order);
++            }
++        }
++        break;
++    case Kind::format_order_reset:
++        if (!ctx_.store.setting_result().busy) ctx_.store.set_download_format_order({});
++        break;
+     case Kind::view_diagnostics:
+         error_.clear();
+         diagnostics_view_.open();
+diff --git a/app/src/orbit/settings_looks.cpp b/app/src/orbit/settings_looks.cpp
+index 4f0e71a..0a9b380 100644
+--- a/app/src/orbit/settings_looks.cpp
++++ b/app/src/orbit/settings_looks.cpp
+@@ -122,6 +122,9 @@ std::vector<SettingsScreen::XbEntry> SettingsScreen::section_entries() const
+             out.push_back({'X', 0});
+             if (state.system.power_enabled) out.push_back({'W', 0});
+         }
++        for (int i = 0; i < static_cast<int>(state.system.download_format_order.size()); ++i)
++            out.push_back({'F', i});
++        if (!state.system.download_format_order.empty()) out.push_back({'f', 0});
+         break;
+     case Section::notifications:
+         // Where to notify, then what about (src/NotificationSetting.tsx).
+@@ -439,6 +442,18 @@ xb::List SettingsScreen::rows_of(const std::vector<XbEntry> &entries) const
+             row.text = tr(entry.index < 2 ? download_recovery_help : download_speed_help);
+             row.detail = error_for({Setting::download_recovery});
+             break;
++        case 'F':
++            row.icon = icons::Icon::layers;
++            row.title = tr(std::string_view(state.system.download_format_order[entry.index]));
++            row.value = std::to_string(entry.index + 1);
++            row.text = tr("File format preference");
++            row.detail = error_for({Setting::download_format_order});
++            break;
++        case 'f':
++            row.icon = icons::Icon::refresh;
++            row.title = tr("Reset format order");
++            row.detail = error_for({Setting::download_format_order});
++            break;
+         case 'C':
+             row.icon = icons::Icon::layers;
+             row.title = tr("Connections per download");
+@@ -1000,6 +1015,11 @@ std::vector<xb::MenuItem> SettingsScreen::crossbar_menu(xb::MenuFoot *foot) cons
+             items.push_back(xb::choice(std::to_string(value), value == state.system.download_connections, {}, !result.busy));
+         note.note = tr(connections_help);
+         break;
++    case 17:
++        items.push_back(xb::choice(tr("↑ Move up"), false, {}, !result.busy && xb_format_index_ > 0));
++        items.push_back(xb::choice(tr("↓ Move down"), false, {}, !result.busy &&
++            xb_format_index_ + 1 < static_cast<int>(state.system.download_format_order.size())));
++        break;
+     case 10: case 11: case 12: case 13:
+     {
+         const int index = xb_menu_kind_ - 10;
+@@ -1037,6 +1057,7 @@ std::string SettingsScreen::crossbar_menu_title() const
+     if (xb_menu_kind_ == 15)
+         return tr("Language");
+     if (xb_menu_kind_ == 16) return tr("Wait for");
++    if (xb_menu_kind_ == 17) return tr("File format preference");
+     if (xb_menu_kind_ == 8)
+         return look::is(look::Interface::cinema) ? tr("Art behind menus") : tr("Art behind pages");
+     if (xb_menu_kind_ == 9)
+@@ -1192,6 +1213,10 @@ void SettingsScreen::menu_choose(int chosen, Intent &intent, Feedback &feedback)
+             ctx_.store.set_download_connections(choices[static_cast<std::size_t>(chosen)]);
+         break;
+     }
++    case 17:
++        if (chosen == 0 || chosen == 1)
++            act(chosen == 0 ? Kind::format_order_up : Kind::format_order_down, xb_format_index_, intent, feedback);
++        break;
+     case 10: case 11: case 12: case 13:
+     {
+         int index = xb_menu_kind_ - 10;
+@@ -1252,6 +1277,13 @@ void SettingsScreen::press(const std::string &key, bool off, const InputFrame &i
+     case 'R':
+         menu(10 + index);
+         break;
++    case 'F':
++        xb_format_index_ = index;
++        menu(17);
++        break;
++    case 'f':
++        act(Kind::format_order_reset, 0, intent, feedback);
++        break;
+     case 'l':
+         menu(1);
+         break;
+diff --git a/app/src/orbit/store.cpp b/app/src/orbit/store.cpp
+index 9bc0170..8b4ce19 100644
+--- a/app/src/orbit/store.cpp
++++ b/app/src/orbit/store.cpp
+@@ -455,6 +455,18 @@ void Store::run_library_action(api::Client::LibraryRequest request)
+     signal_.notify();
+ }
+ 
++void Store::set_download_format_order(const std::vector<std::string> &order)
++{
++    std::string body = "{\"downloadFormatOrder\":[";
++    for (std::size_t i = 0; i < order.size(); ++i)
++    {
++        if (i) body += ',';
++        body += json::quote(order[i]);
++    }
++    body += "]}";
++    send_setting(Setting::download_format_order, std::move(body));
++}
++
+ void Store::send_setting(Setting setting, std::string a, std::string b, bool flag)
+ {
+     setting_.busy = true;
+@@ -1232,6 +1244,16 @@ void Store::run_setting(Command &command)
+         });
+         break;
+     }
++    case Setting::download_format_order:
++    {
++        auto result = client_.set_download_format_order(std::move(command.a));
++        error = result.error;
++        if (result.ok()) inbox_.post([this, order = std::move(result.value)]() mutable {
++            state_.system.download_format_order = std::move(order);
++            ++state_.serial;
++        });
++        break;
++    }
+     case Setting::torbox_preference:
+     {
+         const auto result = client_.set_always_torbox(command.flag);
+diff --git a/app/src/orbit/store.hpp b/app/src/orbit/store.hpp
+index f3b4ddd..1d7114b 100644
+--- a/app/src/orbit/store.hpp
++++ b/app/src/orbit/store.hpp
+@@ -164,6 +164,7 @@ enum class Setting : std::uint8_t
+     support_links,
+     download_limit,
+     download_connections,
++    download_format_order,
+     download_recovery,
+     torbox_preference,
+     archive_sign_in,
+@@ -309,6 +310,7 @@ class Store
+     void set_download_recovery(int field, int value) { send_setting(Setting::download_recovery, std::to_string(field), std::to_string(value)); }
+     void set_download_limit(int limit) { send_setting(Setting::download_limit, std::to_string(limit)); }
+     void set_download_connections(int connections) { send_setting(Setting::download_connections, std::to_string(connections)); }
++    void set_download_format_order(const std::vector<std::string> &order);
+     void set_always_torbox(bool enabled) { send_setting(Setting::torbox_preference, {}, {}, enabled); }
+     void set_delete_archives(bool enabled) { send_setting(Setting::archives, {}, {}, enabled); }
+     void set_extract_archives(bool enabled) { send_setting(Setting::extraction, {}, {}, enabled); }
+diff --git a/app/tests/unit/image_app_test.cpp b/app/tests/unit/image_app_test.cpp
+index 3027392..001c631 100644
+--- a/app/tests/unit/image_app_test.cpp
++++ b/app/tests/unit/image_app_test.cpp
+@@ -242,17 +242,19 @@ struct AppHarness
+     }
+ };
+ 
+-// The last download used this source, so a game page starts on its option: Ironclad Skies'
+-// Vikingfile page rather than its direct Archive.org files.
+-struct RememberedSource
++// Choose the exFAT option for tests of the Ironclad Skies Vikingfile workflow.
++struct VikingDownloadPreference
+ {
+-    explicit RememberedSource(const char *source)
++    explicit VikingDownloadPreference(AppHarness &h)
+     {
++        h.store.set_download_format_order({"exFAT", "FPKG", "PKG", "LZ4", "ZSTD", "Game folder", "FFPFSC"});
++        EXPECT_TRUE(h.store.run_next_action());
++        h.settle();
+         auto prefs = look::prefs();
+-        prefs.download_source = source;
++        prefs.download_source = "vikingfile";
+         look::set(prefs);
+     }
+-    ~RememberedSource() { look::load(""); }
++    ~VikingDownloadPreference() { look::load(""); }
+ };
+ 
+ struct NativeLook
+@@ -541,7 +543,7 @@ TEST(App, NativeVikingStartsVerificationWithTheChosenDriveWithoutOpeningOrbitBro
+         ++browser_opens;
+         return true;
+     };
+-    RememberedSource viking("vikingfile");
++    VikingDownloadPreference viking(h);
+     h.app.open_game("ironclad-skies");
+     h.settle();
+     h.press(Action::confirm); // Review does not open the browser.
+@@ -594,7 +596,7 @@ TEST(App, BrowserHandoffNeverSubstitutesADisconnectedDrive)
+         ++opened;
+         return true;
+     };
+-    RememberedSource viking("vikingfile");
++    VikingDownloadPreference viking(h);
+     h.app.open_game("ironclad-skies"); // USB selected initially
+     h.settle();
+     h.storage_override = R"([{"id":"internal","label":"Internal storage","path":"/data/homebrew","freeBytes":500000000000,"totalBytes":1000000000000,"projectedFreeBytes":500000000000,"external":false}])";
+@@ -616,7 +618,7 @@ TEST(App, BrowserHandoffNeverSubstitutesADisconnectedDrive)
+ TEST(App, NativeVikingQueuedResultOpensTheExactValidatedJob)
+ {
+     AppHarness h;
+-    RememberedSource viking("vikingfile");
++    VikingDownloadPreference viking(h);
+     h.app.open_game("ironclad-skies");h.settle();
+     h.press(Action::confirm);h.press(Action::confirm);
+     h.store.run_next_action();h.settle();
+@@ -630,7 +632,7 @@ TEST(App, NativeVikingQueuedResultOpensTheExactValidatedJob)
+ TEST(App, NativeVikingLostSessionWaitsForExplicitRetry)
+ {
+     AppHarness h;
+-    RememberedSource viking("vikingfile");
++    VikingDownloadPreference viking(h);
+     h.app.open_game("ironclad-skies");h.settle();
+     h.press(Action::confirm);h.press(Action::confirm);
+     ASSERT_TRUE(h.store.run_next_action());h.settle();
+@@ -649,7 +651,7 @@ TEST(App, NativeVikingLostSessionWaitsForExplicitRetry)
+ TEST(App, NativeVikingDelayedStartDoesNotUndoClosingTheProgressPanel)
+ {
+     AppHarness h;
+-    RememberedSource viking("vikingfile");
++    VikingDownloadPreference viking(h);
+     h.app.open_game("ironclad-skies");h.settle();
+     h.press(Action::confirm);h.press(Action::confirm);
+     h.press(Action::back); // Close before the POST/status response arrives.
+diff --git a/app/tests/unit/model_test.cpp b/app/tests/unit/model_test.cpp
+index 67a3f89..ab8678d 100644
+--- a/app/tests/unit/model_test.cpp
++++ b/app/tests/unit/model_test.cpp
+@@ -487,6 +487,29 @@ TEST(Model, GamePageStartsOnTheFilteredThenLastThenDirectOption)
+     EXPECT_EQ(pick(&sorted, "", ""), "archive");
+ }
+ 
++TEST(Model, DownloadFormatOrderOverridesHistoryAndFirmwareWarnings)
++{
++    Game game;
++    Release folder;
++    folder.format = "Game folder";
++    folder.source_id = "archive";
++    Release fpkg;
++    fpkg.format = "FPKG";
++    fpkg.source_id = "vikingfile";
++    fpkg.firmware_issue = "newer-firmware";
++    Release lz4 = folder;
++    lz4.content_format = "LZ4";
++    game.releases = {folder, fpkg, lz4};
++    EXPECT_EQ(preferred_release(game, nullptr, "archive", "Game folder"), 1);
++    const std::vector<std::string> saved{"LZ4", "FPKG", "Game folder"};
++    EXPECT_EQ(ranked_release_indices(game, nullptr, "archive", "Game folder", saved),
++              (std::vector<int>{2, 1, 0}));
++    BrowseFilters filters;
++    filters.sources = {"vikingfile"};
++    EXPECT_EQ(preferred_release(game, &filters, "", "", saved), 1);
++    EXPECT_EQ(preferred_option(game, "", "", "", saved), &game.releases[2]);
++}
++
+ TEST(Model, TimeLeftShowsHoursPastTheFirst)
+ {
+     EXPECT_EQ(format_time_left(5e6, 59), "5.0 MB/s \xC2\xB7 59 min remaining");
+diff --git a/backend/api.c b/backend/api.c
+index 60ab2dd..774a53e 100644
+--- a/backend/api.c
++++ b/backend/api.c
+@@ -574,7 +574,6 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
+         char firmware[16];
+         firmware_text(orbit.firmware, firmware, sizeof firmware);
+         if (*firmware) cJSON_AddStringToObject(o, "firmware", firmware);
+-        cJSON_AddStringToObject(o, "ps5PackageFirmware", firmware_package_limit());
+         /* Kraken Mount, when it is adding games: PS5 packages then run on this firmware. */
+         char kraken[32];
+         kraken_version(kraken, sizeof kraken);
+@@ -817,6 +816,7 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
+                 return error(c, 400, "Choose a whole number from 1 to 8.");
+             }
+             const cJSON *connections = cJSON_GetObjectItemCaseSensitive(input, "downloadConnections");
++            const bool formats_requested = cJSON_GetObjectItemCaseSensitive(input, "downloadFormatOrder") != NULL;
+             if (post && connections && (!cJSON_IsNumber(connections) || connections->valuedouble < 1 ||
+                 connections->valuedouble > ORBIT_MAX_RANGES || connections->valuedouble != connections->valueint)) {
+                 cJSON_Delete(input);
+@@ -829,7 +829,8 @@ static enum MHD_Result route(struct MHD_Connection *c, const char *url, const ch
+                          !download_policy_patch(input, &orbit.download_policy))) {
+                 pthread_mutex_unlock(&orbit.mutex);
+                 cJSON_Delete(input);
+-                return error(c, 400, "Use retries 0–10, delay 1–300 seconds, timeout 15–600 seconds and minimum speed 1–1024 KiB/s.");
++                return error(c, 400, formats_requested ? "Could not save the setting." :
++                    "Use retries 0–10, delay 1–300 seconds, timeout 15–600 seconds and minimum speed 1–1024 KiB/s.");
+             }
+             if (post && limit) orbit.concurrent_downloads = (unsigned)limit->valueint;
+             if (post && connections) orbit.download_connections = (unsigned)connections->valueint;
+diff --git a/backend/download_policy.c b/backend/download_policy.c
+index acc1c4a..27c3dc3 100644
+--- a/backend/download_policy.c
++++ b/backend/download_policy.c
+@@ -9,6 +9,35 @@ static const Field fields[] = {
+     {"downloadStallTimeout", offsetof(DownloadPolicy, timeout), 15, 600},
+     {"downloadMinSpeed", offsetof(DownloadPolicy, min_speed), 1, 1024},
+ };
++static const char *const formats[DOWNLOAD_FORMAT_COUNT] = {
++    [DOWNLOAD_FORMAT_FPKG] = "FPKG", [DOWNLOAD_FORMAT_PKG] = "PKG", [DOWNLOAD_FORMAT_LZ4] = "LZ4",
++    [DOWNLOAD_FORMAT_ZSTD] = "ZSTD", [DOWNLOAD_FORMAT_FOLDER] = "Game folder",
++    [DOWNLOAD_FORMAT_FFPFSC] = "FFPFSC", [DOWNLOAD_FORMAT_EXFAT] = "exFAT",
++};
++
++static bool read_format_order(const cJSON *value, uint8_t order[DOWNLOAD_FORMAT_COUNT]) {
++    if (!cJSON_IsArray(value)) return false;
++    int count = cJSON_GetArraySize(value);
++    if (!count) {
++        const uint8_t defaults[] = DOWNLOAD_FORMAT_ORDER_DEFAULT;
++        memcpy(order, defaults, sizeof defaults);
++        return true;
++    }
++    if (count != DOWNLOAD_FORMAT_COUNT) return false;
++    uint8_t next[DOWNLOAD_FORMAT_COUNT];
++    unsigned seen = 0, position = 0;
++    const cJSON *entry;
++    cJSON_ArrayForEach(entry, value) {
++        if (!cJSON_IsString(entry)) return false;
++        unsigned index = 0;
++        while (index < DOWNLOAD_FORMAT_COUNT && strcmp(entry->valuestring, formats[index])) index++;
++        if (index == DOWNLOAD_FORMAT_COUNT || (seen & (1u << index))) return false;
++        seen |= 1u << index;
++        next[position++] = (uint8_t)index;
++    }
++    memcpy(order, next, sizeof next);
++    return true;
++}
+ static unsigned *field(DownloadPolicy *policy, const Field *f) {
+     return (unsigned *)((char *)policy + f->offset);
+ }
+@@ -21,12 +50,16 @@ void download_policy_json(cJSON *object, const DownloadPolicy *policy) {
+     for (size_t i = 0; i < sizeof fields / sizeof *fields; i++)
+         cJSON_AddNumberToObject(object, fields[i].key,
+             *(const unsigned *)((const char *)policy + fields[i].offset));
++    cJSON *order = cJSON_AddArrayToObject(object, "downloadFormatOrder");
++    for (unsigned i = 0; order && i < DOWNLOAD_FORMAT_COUNT; i++)
++        cJSON_AddItemToArray(order, cJSON_CreateString(formats[policy->format_order[i]]));
+ }
+ bool download_policy_patch(const cJSON *object, DownloadPolicy *policy) {
+     DownloadPolicy next = *policy;
+     const cJSON *item;
+     cJSON_ArrayForEach(item, object) {
+-        bool known = item->string && (!strcmp(item->string, "concurrentDownloads") || !strcmp(item->string, "downloadConnections"));
++        bool known = item->string && (!strcmp(item->string, "concurrentDownloads") ||
++            !strcmp(item->string, "downloadConnections") || !strcmp(item->string, "downloadFormatOrder"));
+         for (size_t i = 0; item->string && i < sizeof fields / sizeof *fields; i++)
+             if (!strcmp(item->string, fields[i].key)) known = true;
+         if (!known) return false;
+@@ -37,6 +70,8 @@ bool download_policy_patch(const cJSON *object, DownloadPolicy *policy) {
+         if (!valid(value, &fields[i])) return false;
+         *field(&next, &fields[i]) = (unsigned)value->valueint;
+     }
++    const cJSON *order = cJSON_GetObjectItemCaseSensitive(object, "downloadFormatOrder");
++    if (order && !read_format_order(order, next.format_order)) return false;
+     *policy = next;
+     return true;
+ }
+@@ -46,4 +81,5 @@ void download_policy_load(const cJSON *object, DownloadPolicy *policy) {
+         const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, fields[i].key);
+         if (valid(value, &fields[i])) *field(policy, &fields[i]) = (unsigned)value->valueint;
+     }
++    read_format_order(cJSON_GetObjectItemCaseSensitive(object, "downloadFormatOrder"), policy->format_order);
+ }
+diff --git a/backend/download_policy.h b/backend/download_policy.h
+index 51b6809..b6872ee 100644
+--- a/backend/download_policy.h
++++ b/backend/download_policy.h
+@@ -3,8 +3,17 @@
+ #include "cJSON.h"
+ #include <stdbool.h>
+ #include <stdint.h>
+-typedef struct { unsigned retries, delay, timeout, min_speed; } DownloadPolicy;
+-#define DOWNLOAD_POLICY_DEFAULT {3, 10, 60, 1}
++enum {
++    DOWNLOAD_FORMAT_FPKG, DOWNLOAD_FORMAT_PKG, DOWNLOAD_FORMAT_LZ4, DOWNLOAD_FORMAT_ZSTD,
++    DOWNLOAD_FORMAT_FOLDER, DOWNLOAD_FORMAT_FFPFSC, DOWNLOAD_FORMAT_EXFAT, DOWNLOAD_FORMAT_COUNT
++};
++#define DOWNLOAD_FORMAT_ORDER_DEFAULT {DOWNLOAD_FORMAT_FPKG, DOWNLOAD_FORMAT_PKG, DOWNLOAD_FORMAT_LZ4, \
++    DOWNLOAD_FORMAT_ZSTD, DOWNLOAD_FORMAT_FOLDER, DOWNLOAD_FORMAT_FFPFSC, DOWNLOAD_FORMAT_EXFAT}
++typedef struct {
++    unsigned retries, delay, timeout, min_speed;
++    uint8_t format_order[DOWNLOAD_FORMAT_COUNT];
++} DownloadPolicy;
++#define DOWNLOAD_POLICY_DEFAULT {3, 10, 60, 1, DOWNLOAD_FORMAT_ORDER_DEFAULT}
+ /* Values are retries, seconds, seconds and KiB/s for the entire game. */
+ void download_policy_json(cJSON *object, const DownloadPolicy *policy);
+ bool download_policy_patch(const cJSON *object, DownloadPolicy *policy);
+diff --git a/backend/firmware.c b/backend/firmware.c
+index 704234b..e971041 100644
+--- a/backend/firmware.c
++++ b/backend/firmware.c
+@@ -1,5 +1,4 @@
+-/* The console's firmware, and what it means for a download. Nothing here hides or blocks a
+- * download: clients label the options that won't run on this console and list them last. */
++/* The console's firmware and advisory requirements declared by a download. */
+ #include "firmware.h"
+ #include "kraken.h"
+ #include <ctype.h>
+@@ -12,10 +11,6 @@
+ #include <sys/stat.h>
+ #include <unistd.h>
+ 
+-/* PS5 fake packages run on 11.60 or lower; above it they install but don't start. */
+-#define PS5_PACKAGE_LIMIT 0x11600000u
+-#define PS5_PACKAGE_LIMIT_TEXT "11.60"
+-
+ /* The SDK reports 12.60 as 0x12600000: two BCD digits each for the major and minor version. */
+ static bool bcd_byte(unsigned value) { return (value >> 4) < 10 && (value & 15) < 10; }
+ static unsigned from_bcd(unsigned value) { return (value >> 4) * 10 + (value & 15); }
+@@ -30,7 +25,6 @@ void firmware_text(uint32_t raw, char *out, size_t cap) {
+     if (firmware_known(raw))
+         snprintf(out, cap, "%u.%02u", from_bcd(raw >> 24), from_bcd((raw >> 16) & 0xff));
+ }
+-const char *firmware_package_limit(void) { return PS5_PACKAGE_LIMIT_TEXT; }
+ 
+ /* "10.xx", "[11.xx+]" and "[BP4.xx]" in a release's filename name the oldest firmware it runs
+  * on. Version numbers like v01.004 never end in "xx", so they don't match. */
+@@ -58,17 +52,13 @@ void firmware_describe(cJSON *entry, uint32_t raw) {
+     /* On a PS4 option, "N.xx" is a PS4 firmware: nothing to compare with the PS5's. */
+     int required = strcmp(json_text(entry, "platform"), "ps5") ? -1 : firmware_required(json_text(entry, "filename"));
+     if (required > 0) {
+-        char text[8];
++        char text[16];
+         snprintf(text, sizeof text, "%d.xx", required);
+         cJSON_AddStringToObject(entry, "requiredFirmware", text);
+         if (firmware_known(raw) && from_bcd(raw >> 24) < (unsigned)required) issue = "newer-firmware";
+     }
+     /* Kraken Mount runs PS5 packages on any firmware it supports, without installing them. */
+     if (ps5_package(entry) && kraken_active()) cJSON_AddStringToObject(entry, "mounter", "kraken");
+-    else if (ps5_package(entry)) {
+-        cJSON_AddStringToObject(entry, "maxFirmware", PS5_PACKAGE_LIMIT_TEXT);
+-        if (firmware_known(raw) && (raw & 0xffff0000u) > PS5_PACKAGE_LIMIT) issue = "ps5-package";
+-    }
+     if (issue) cJSON_AddStringToObject(entry, "firmwareIssue", issue);
+ }
+ 
+@@ -154,13 +144,11 @@ void firmware_describe_download(cJSON *entry, const Job *job, uint32_t raw) {
+         cJSON_DeleteItemFromObjectCaseSensitive(facts, "requiredFirmware");
+         cJSON_AddStringToObject(facts, "requiredFirmware", required);
+         cJSON_AddStringToObject(entry, "firmwareSource", "param");
+-        if (strcmp(json_text(facts, "firmwareIssue"), "ps5-package")) {
+-            cJSON_DeleteItemFromObjectCaseSensitive(facts, "firmwareIssue");
+-            if (firmware_known(raw) && (raw & 0xffff0000u) < job->extracted_firmware)
+-                cJSON_AddStringToObject(facts, "firmwareIssue", "newer-firmware");
+-        }
++        cJSON_DeleteItemFromObjectCaseSensitive(facts, "firmwareIssue");
++        if (firmware_known(raw) && (raw & 0xffff0000u) < job->extracted_firmware)
++            cJSON_AddStringToObject(facts, "firmwareIssue", "newer-firmware");
+     }
+-    const char *keys[] = {"requiredFirmware", "maxFirmware", "firmwareIssue", "mounter"};
++    const char *keys[] = {"requiredFirmware", "firmwareIssue", "mounter"};
+     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+         const cJSON *v = cJSON_GetObjectItemCaseSensitive(facts, keys[i]);
+         if (v) cJSON_AddItemToObject(entry, keys[i], cJSON_Duplicate(v, true));
+diff --git a/backend/firmware.h b/backend/firmware.h
+index 0e877d0..b9e189d 100644
+--- a/backend/firmware.h
++++ b/backend/firmware.h
+@@ -7,10 +7,9 @@ bool firmware_known(uint32_t raw);
+ /* "12.60", or empty when the firmware is unknown. */
+ void firmware_text(uint32_t raw, char *out, size_t cap);
+ /* The newest firmware PS5 fake packages run on, as text. */
+-const char *firmware_package_limit(void);
+ /* The oldest firmware major version a filename names, or -1. */
+ int firmware_required(const char *name);
+-/* Adds requiredFirmware, maxFirmware and firmwareIssue to a catalogue entry for this console. */
++/* Adds firmware requirements and advisory warnings to a catalogue entry for this console. */
+ void firmware_describe(cJSON *entry, uint32_t raw);
+ /* Read only bounded, regular sce_sys/param.json files below an extracted folder.
+  * Returns the highest declared PS5 requirement, or zero when it is unknown. */
+diff --git a/i18n/ar.json b/i18n/ar.json
+index 0c983f4..8685132 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -569,6 +569,7 @@
+   "File": "ملف",
+   "File activity": "نشاط الملفات",
+   "File details": "تفاصيل الملف",
++  "File format preference": "ترتيب تفضيل تنسيقات الملفات",
+   "File link needs review": "رابط الملف يحتاج إلى مراجعة",
+   "File needs manual review": "الملف يحتاج إلى مراجعة يدوية",
+   "File operation progress": "تقدم عملية الملفات",
+@@ -596,7 +597,6 @@
+   "Finishing": "جارٍ الإنهاء",
+   "Finishing, cannot cancel": "جارٍ الإنهاء، لا يمكن الإلغاء",
+   "Firmware {version} or later": "البرنامج الثابت {version} أو أحدث",
+-  "Firmware {version} or lower": "البرنامج الثابت {version} أو أقدم",
+   "First, choose your drive and select {button}.": "أولًا، اختر وحدة التخزين وحدد {button}.",
+   "Folder": "مجلد",
+   "Folder transfer identity does not match.": "هوية نقل المجلد غير مطابقة.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "يتطلب كلمة مرور",
+   "Needs attention": "يحتاج إلى انتباه",
+   "Needs firmware {version} or later": "يتطلب البرنامج الثابت {version} أو أحدث",
+-  "Needs firmware {version} or lower": "يتطلب البرنامج الثابت {version} أو أقدم",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "تبدأ التنزيلات الجديدة مع تحديد وحدة التخزين هذه ضمن الحفظ في. يؤدي اختيار وحدة تخزين أخرى لتنزيل ما إلى جعلها الافتراضية أيضًا.",
+   "New folder": "مجلد جديد",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "تصل الألعاب الجديدة دون إعادة تثبيت Orbit. يبحث جهاز PS5 عنها عند بدء التشغيل وكل ست ساعات، ويحتفظ بكتالوج محفوظ للتصفح دون اتصال.",
+@@ -1101,6 +1100,7 @@
+   "Queue state could not be saved.": "تعذّر حفظ حالة قائمة الانتظار.",
+   "Queue storage": "تخزين قائمة الانتظار",
+   "Queued": "في قائمة الانتظار",
++  "Reset format order": "إعادة ضبط ترتيب التنسيقات",
+   "RPG": "لعب الأدوار",
+   "Racing": "سباقات",
+   "Read and acknowledge the current download notice before saving sources.": "اقرأ إشعار التنزيل الحالي ووافق عليه قبل حفظ المصادر.",
+@@ -1560,7 +1560,6 @@
+   "This download link doesn't match the selected option.": "رابط التنزيل هذا لا يطابق الخيار المحدد.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "يتطلب هذا التنزيل البرنامج الثابت {version} أو أحدث. يعمل جهاز PS5 هذا بالإصدار {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "يتطلب هذا التنزيل البرنامج الثابت {version} أو أحدث. يعمل جهاز PS5 هذا بالإصدار {current}. يتضمن backport للإصدارات الأقدم من البرنامج الثابت. لاستخدامه مع ShadowMount+، انقل المجلد الذي يحتوي على fakelib إلى /data/homebrew/backports/ وسمِّه {titleId}. يمكنك فعل ذلك من {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "يتطلب هذا التنزيل البرنامج الثابت {version} أو أقدم. يعمل جهاز PS5 هذا بالإصدار {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "لم يعد خيار التنزيل هذا متاحًا. تحقق من مصادرك المفعّلة، ثم اختر لعبة ومصدرًا في تصفّح.",
+   "This drive is not connected.": "وحدة التخزين هذه غير متصلة.",
+   "This drive or folder isn't there anymore.": "لم تعد وحدة التخزين أو المجلد موجودًا.",
+diff --git a/i18n/cs.json b/i18n/cs.json
+index 498c811..f45b94f 100644
+--- a/i18n/cs.json
++++ b/i18n/cs.json
+@@ -569,6 +569,7 @@
+   "File": "Soubor",
+   "File activity": "Aktivita souborů",
+   "File details": "Podrobnosti souboru",
++  "File format preference": "Preferované pořadí formátů souborů",
+   "File link needs review": "Odkaz na soubor vyžaduje kontrolu",
+   "File needs manual review": "Soubor vyžaduje ruční kontrolu",
+   "File operation progress": "Průběh operace se soubory",
+@@ -596,7 +597,6 @@
+   "Finishing": "Dokončuje se",
+   "Finishing, cannot cancel": "Dokončuje se, nelze zrušit",
+   "Firmware {version} or later": "Firmware {version} nebo novější",
+-  "Firmware {version} or lower": "Firmware {version} nebo starší",
+   "First, choose your drive and select {button}.": "Nejprve vyberte disk a poté zvolte {button}.",
+   "Folder": "Složka",
+   "Folder transfer identity does not match.": "Identita přenosu složky nesouhlasí.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Vyžaduje heslo",
+   "Needs attention": "Vyžaduje pozornost",
+   "Needs firmware {version} or later": "Vyžaduje firmware {version} nebo novější",
+-  "Needs firmware {version} or lower": "Vyžaduje firmware {version} nebo starší",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nová stahování začínají s tímto diskem vybraným v poli Uložit do. Výběrem jiného disku pro stahování se tento disk stane také výchozím.",
+   "New folder": "Nová složka",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nové hry přibývají bez přeinstalace aplikace Orbit. Vaše PS5 kontroluje novinky při spuštění a každých šest hodin a uchovává uložený katalog pro procházení offline.",
+@@ -1099,6 +1098,7 @@
+   "Queue state could not be saved.": "Stav fronty se nepodařilo uložit.",
+   "Queue storage": "Úložiště fronty",
+   "Queued": "Ve frontě",
++  "Reset format order": "Obnovit pořadí formátů",
+   "RPG": "RPG",
+   "Racing": "Závodní",
+   "Read and acknowledge the current download notice before saving sources.": "Před uložením zdrojů si přečtěte a potvrďte aktuální upozornění ke stahování.",
+@@ -1558,7 +1558,6 @@
+   "This download link doesn't match the selected option.": "Tento odkaz ke stažení neodpovídá vybrané možnosti.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Toto stahování vyžaduje firmware {version} nebo novější. Tato PS5 má firmware {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Toto stahování vyžaduje firmware {version} nebo novější. Tato PS5 má firmware {current}. Obsahuje backport pro starší firmware. Chcete-li ho použít se ShadowMount+, přesuňte složku, která obsahuje fakelib, do /data/homebrew/backports/ a pojmenujte ji {titleId}. Můžete to udělat v části {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Toto stahování vyžaduje firmware {version} nebo starší. Tato PS5 má firmware {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Tato možnost stahování již není k dispozici. Zkontrolujte povolené zdroje a poté v sekci Procházet vyberte hru a zdroj.",
+   "This drive is not connected.": "Tento disk není připojen.",
+   "This drive or folder isn't there anymore.": "Tento disk nebo složka již neexistuje.",
+diff --git a/i18n/da.json b/i18n/da.json
+index 10e4d2c..1bc6f7e 100644
+--- a/i18n/da.json
++++ b/i18n/da.json
+@@ -569,6 +569,7 @@
+   "File": "Fil",
+   "File activity": "Filaktivitet",
+   "File details": "Fildetaljer",
++  "File format preference": "Foretrukken rækkefølge for filformater",
+   "File link needs review": "Fillinket skal gennemgås",
+   "File needs manual review": "Filen skal gennemgås manuelt",
+   "File operation progress": "Filhandlingens fremskridt",
+@@ -596,7 +597,6 @@
+   "Finishing": "Afslutter",
+   "Finishing, cannot cancel": "Afslutter, kan ikke annulleres",
+   "Firmware {version} or later": "Firmware {version} eller nyere",
+-  "Firmware {version} or lower": "Firmware {version} eller lavere",
+   "First, choose your drive and select {button}.": "Vælg først dit drev, og vælg {button}.",
+   "Folder": "Mappe",
+   "Folder transfer identity does not match.": "Mappeoverførslens identitet passer ikke.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Kræver adgangskode",
+   "Needs attention": "Kræver opmærksomhed",
+   "Needs firmware {version} or later": "Kræver firmware {version} eller nyere",
+-  "Needs firmware {version} or lower": "Kræver firmware {version} eller lavere",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nye downloads starter med dette drev valgt under Gem på. Hvis du vælger et andet drev til en download, bliver det også standard.",
+   "New folder": "Ny mappe",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nye spil kommer uden geninstallation af Orbit. Din PS5 tjekker ved opstart og hver sjette time og gemmer et katalog til offline gennemsyn.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Køens tilstand kunne ikke gemmes.",
+   "Queue storage": "Lagerplads til kø",
+   "Queued": "I kø",
++  "Reset format order": "Nulstil formatrækkefølgen",
+   "RPG": "RPG",
+   "Racing": "Racerspil",
+   "Read and acknowledge the current download notice before saving sources.": "Læs og bekræft den aktuelle downloadmeddelelse, før du gemmer kilder.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Dette downloadlink passer ikke til den valgte mulighed.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Denne download kræver firmware {version} eller nyere. Denne PS5 kører {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Denne download kræver firmware {version} eller nyere. Denne PS5 kører {current}. Den indeholder en backport til ældre firmware. For at bruge den med ShadowMount+ skal du flytte mappen, der indeholder fakelib, til /data/homebrew/backports/ og kalde den {titleId}. Det kan du gøre under {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Denne download kræver firmware {version} eller lavere. Denne PS5 kører {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Denne downloadmulighed er ikke længere tilgængelig. Tjek dine aktiverede kilder, og vælg derefter et spil og en kilde i Gennemse.",
+   "This drive is not connected.": "Dette drev er ikke tilsluttet.",
+   "This drive or folder isn't there anymore.": "Dette drev eller denne mappe findes ikke længere.",
+diff --git a/i18n/de.json b/i18n/de.json
+index 3b50076..a34380c 100644
+--- a/i18n/de.json
++++ b/i18n/de.json
+@@ -569,6 +569,7 @@
+   "File": "Datei",
+   "File activity": "Dateiaktivität",
+   "File details": "Dateidetails",
++  "File format preference": "Bevorzugte Reihenfolge der Dateiformate",
+   "File link needs review": "Dateiverweis muss geprüft werden",
+   "File needs manual review": "Datei muss manuell geprüft werden",
+   "File operation progress": "Fortschritt des Dateivorgangs",
+@@ -596,7 +597,6 @@
+   "Finishing": "Wird abgeschlossen",
+   "Finishing, cannot cancel": "Wird abgeschlossen, Abbruch nicht möglich",
+   "Firmware {version} or later": "Firmware {version} oder neuer",
+-  "Firmware {version} or lower": "Firmware {version} oder älter",
+   "First, choose your drive and select {button}.": "Wähle zuerst dein Laufwerk und dann {button}.",
+   "Folder": "Ordner",
+   "Folder transfer identity does not match.": "Die Kennung der Ordnerübertragung stimmt nicht überein.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Passwort erforderlich",
+   "Needs attention": "Braucht Aufmerksamkeit",
+   "Needs firmware {version} or later": "Benötigt Firmware {version} oder neuer",
+-  "Needs firmware {version} or lower": "Benötigt Firmware {version} oder älter",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Neue Downloads beginnen mit diesem Laufwerk unter „Speichern auf“. Wenn du für einen Download ein anderes Laufwerk wählst, wird es zum Standard.",
+   "New folder": "Neuer Ordner",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Neue Spiele kommen ohne Neuinstallation von Orbit. Deine PS5 prüft beim Start und alle sechs Stunden und speichert einen Katalog zum Stöbern ohne Verbindung.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Der Zustand der Warteschlange konnte nicht gespeichert werden.",
+   "Queue storage": "Speicher der Warteschlange",
+   "Queued": "In Warteschlange",
++  "Reset format order": "Formatreihenfolge zurücksetzen",
+   "RPG": "Rollenspiel",
+   "Racing": "Rennspiele",
+   "Read and acknowledge the current download notice before saving sources.": "Lies und bestätige den aktuellen Download-Hinweis, bevor du Quellen speicherst.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Dieser Download-Link passt nicht zur ausgewählten Option.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Dieser Download benötigt Firmware {version} oder neuer. Diese PS5 hat {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Dieser Download benötigt Firmware {version} oder neuer. Diese PS5 hat {current}. Er enthält einen Backport für ältere Firmware. Um ihn mit ShadowMount+ zu nutzen, verschiebe den Ordner, der fakelib enthält, nach /data/homebrew/backports/ und benenne ihn in {titleId} um. Das geht unter {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Dieser Download benötigt Firmware {version} oder älter. Diese PS5 hat {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Diese Download-Option ist nicht mehr verfügbar. Prüfe deine aktivierten Quellen und wähle dann unter „Durchsuchen“ ein Spiel und eine Quelle.",
+   "This drive is not connected.": "Dieses Laufwerk ist nicht angeschlossen.",
+   "This drive or folder isn't there anymore.": "Dieses Laufwerk oder dieser Ordner ist nicht mehr vorhanden.",
+diff --git a/i18n/el.json b/i18n/el.json
+index bbe29d0..6e1e068 100644
+--- a/i18n/el.json
++++ b/i18n/el.json
+@@ -569,6 +569,7 @@
+   "File": "Αρχείο",
+   "File activity": "Δραστηριότητα αρχείων",
+   "File details": "Λεπτομέρειες αρχείου",
++  "File format preference": "Σειρά προτίμησης μορφών αρχείων",
+   "File link needs review": "Ο σύνδεσμος αρχείου χρειάζεται έλεγχο",
+   "File needs manual review": "Το αρχείο χρειάζεται μη αυτόματο έλεγχο",
+   "File operation progress": "Πρόοδος λειτουργίας αρχείων",
+@@ -596,7 +597,6 @@
+   "Finishing": "Ολοκλήρωση",
+   "Finishing, cannot cancel": "Ολοκλήρωση, δεν είναι δυνατή η ακύρωση",
+   "Firmware {version} or later": "Υλικολογισμικό {version} ή νεότερο",
+-  "Firmware {version} or lower": "Υλικολογισμικό {version} ή παλαιότερο",
+   "First, choose your drive and select {button}.": "Πρώτα, διαλέξτε τη μονάδα δίσκου σας και επιλέξτε {button}.",
+   "Folder": "Φάκελος",
+   "Folder transfer identity does not match.": "Η ταυτότητα της μεταφοράς φακέλου δεν ταιριάζει.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Απαιτείται κωδικός πρόσβασης",
+   "Needs attention": "Χρειάζεται προσοχή",
+   "Needs firmware {version} or later": "Απαιτεί υλικολογισμικό {version} ή νεότερο",
+-  "Needs firmware {version} or lower": "Απαιτεί υλικολογισμικό {version} ή παλαιότερο",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Οι νέες λήψεις ξεκινούν με αυτήν τη μονάδα δίσκου επιλεγμένη στο «Αποθήκευση σε». Αν επιλέξετε άλλη μονάδα δίσκου για μια λήψη, γίνεται και αυτή η προεπιλογή.",
+   "New folder": "Νέος φάκελος",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Τα νέα παιχνίδια εμφανίζονται χωρίς επανεγκατάσταση του Orbit. Το PS5 σας ελέγχει κατά την εκκίνηση και κάθε έξι ώρες και διατηρεί έναν αποθηκευμένο κατάλογο για περιήγηση εκτός σύνδεσης.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Δεν ήταν δυνατή η αποθήκευση της κατάστασης της ουράς.",
+   "Queue storage": "Αποθηκευτικός χώρος ουράς",
+   "Queued": "Στην ουρά",
++  "Reset format order": "Επαναφορά σειράς μορφών",
+   "RPG": "RPG",
+   "Racing": "Αγώνες",
+   "Read and acknowledge the current download notice before saving sources.": "Διαβάστε και αποδεχτείτε την τρέχουσα σημείωση λήψεων πριν αποθηκεύσετε τις πηγές.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Αυτός ο σύνδεσμος λήψης δεν αντιστοιχεί στην επιλογή που διαλέξατε.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Αυτή η λήψη απαιτεί υλικολογισμικό {version} ή νεότερο. Αυτό το PS5 έχει {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Αυτή η λήψη απαιτεί υλικολογισμικό {version} ή νεότερο. Αυτό το PS5 έχει {current}. Περιλαμβάνει backport για παλαιότερο υλικολογισμικό. Για να το χρησιμοποιήσετε με το ShadowMount+, μετακινήστε τον φάκελο που περιέχει το fakelib στο /data/homebrew/backports/ και ονομάστε τον {titleId}. Μπορείτε να το κάνετε από {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Αυτή η λήψη απαιτεί υλικολογισμικό {version} ή παλαιότερο. Αυτό το PS5 έχει {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Αυτή η επιλογή λήψης δεν είναι πλέον διαθέσιμη. Ελέγξτε τις ενεργοποιημένες πηγές σας και, στη συνέχεια, επιλέξτε παιχνίδι και πηγή στην Περιήγηση.",
+   "This drive is not connected.": "Αυτή η μονάδα δίσκου δεν είναι συνδεδεμένη.",
+   "This drive or folder isn't there anymore.": "Αυτή η μονάδα δίσκου ή ο φάκελος δεν υπάρχει πλέον.",
+diff --git a/i18n/en.json b/i18n/en.json
+index e4fac2b..41f71f0 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -1,5 +1,7 @@
+ {
+   "(version unknown)": "(version unknown)",
++  "File format preference": "File format preference",
++  "Reset format order": "Reset format order",
+   "{added} of {total} added to Downloads.": "{added} of {total} added to Downloads.",
+   "{count} active": {
+     "one": "{count} active",
+@@ -748,7 +750,6 @@
+   "Finishing": "Finishing",
+   "Finishing, cannot cancel": "Finishing, cannot cancel",
+   "Firmware {version} or later": "Firmware {version} or later",
+-  "Firmware {version} or lower": "Firmware {version} or lower",
+   "First, choose your drive and select {button}.": "First, choose your drive and select {button}.",
+   "Folder": "Folder",
+   "Folder transfer identity does not match.": "Folder transfer identity does not match.",
+@@ -984,7 +985,6 @@
+   "Needs a password": "Needs a password",
+   "Needs attention": "Needs attention",
+   "Needs firmware {version} or later": "Needs firmware {version} or later",
+-  "Needs firmware {version} or lower": "Needs firmware {version} or lower",
+   "never": "never",
+   "NEW": "NEW",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.",
+@@ -1791,7 +1791,6 @@
+   "This download link doesn't match the selected option.": "This download link doesn't match the selected option.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "This download needs firmware {version} or later. This PS5 is on {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "This download needs firmware {version} or lower. This PS5 is on {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.",
+   "This drive is not connected.": "This drive is not connected.",
+   "This drive or folder isn't there anymore.": "This drive or folder isn't there anymore.",
+diff --git a/i18n/es.json b/i18n/es.json
+index bfac085..3b3c645 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -569,6 +569,7 @@
+   "File": "Archivo",
+   "File activity": "Actividad de archivos",
+   "File details": "Detalles del archivo",
++  "File format preference": "Orden de preferencia de formatos de archivo",
+   "File link needs review": "El enlace del archivo necesita revisión",
+   "File needs manual review": "El archivo necesita revisión manual",
+   "File operation progress": "Progreso de la operación de archivos",
+@@ -596,7 +597,6 @@
+   "Finishing": "Finalizando",
+   "Finishing, cannot cancel": "Finalizando, no se puede cancelar",
+   "Firmware {version} or later": "Firmware {version} o posterior",
+-  "Firmware {version} or lower": "Firmware {version} o anterior",
+   "First, choose your drive and select {button}.": "Primero elige tu unidad y selecciona {button}.",
+   "Folder": "Carpeta",
+   "Folder transfer identity does not match.": "La identidad de la transferencia de carpeta no coincide.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Necesita contraseña",
+   "Needs attention": "Requiere atención",
+   "Needs firmware {version} or later": "Requiere firmware {version} o posterior",
+-  "Needs firmware {version} or lower": "Requiere firmware {version} o anterior",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Las descargas nuevas empiezan con esta unidad seleccionada en Guardar en. Elegir otra unidad para una descarga también la convierte en la predeterminada.",
+   "New folder": "Nueva carpeta",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Los juegos nuevos llegan sin reinstalar Orbit. Tu PS5 comprueba al iniciarse y cada seis horas, y guarda un catálogo para explorar sin conexión.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "No se pudo guardar el estado de la cola.",
+   "Queue storage": "Almacenamiento de la cola",
+   "Queued": "En cola",
++  "Reset format order": "Restablecer el orden de los formatos",
+   "RPG": "Rol",
+   "Racing": "Carreras",
+   "Read and acknowledge the current download notice before saving sources.": "Lee y acepta el aviso de descarga actual antes de guardar las fuentes.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Este enlace de descarga no coincide con la opción seleccionada.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Esta descarga requiere firmware {version} o posterior. Esta PS5 tiene {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Esta descarga requiere firmware {version} o posterior. Esta PS5 tiene {current}. Incluye un backport para firmware anterior. Para usarlo con ShadowMount+, mueve la carpeta que contiene fakelib a /data/homebrew/backports/ y ponle el nombre {titleId}. Puedes hacerlo en {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Esta descarga requiere firmware {version} o anterior. Esta PS5 tiene {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Esta opción de descarga ya no está disponible. Revisa tus fuentes activadas y elige un juego y una fuente en Explorar.",
+   "This drive is not connected.": "Esta unidad no está conectada.",
+   "This drive or folder isn't there anymore.": "Esta unidad o carpeta ya no existe.",
+diff --git a/i18n/fi.json b/i18n/fi.json
+index be45f94..92358ac 100644
+--- a/i18n/fi.json
++++ b/i18n/fi.json
+@@ -569,6 +569,7 @@
+   "File": "Tiedosto",
+   "File activity": "Tiedostotoiminnot",
+   "File details": "Tiedoston tiedot",
++  "File format preference": "Tiedostomuotojen suosituimmuusjärjestys",
+   "File link needs review": "Tiedostolinkki on tarkistettava",
+   "File needs manual review": "Tiedosto on tarkistettava käsin",
+   "File operation progress": "Tiedostotoiminnon edistyminen",
+@@ -596,7 +597,6 @@
+   "Finishing": "Viimeistellään",
+   "Finishing, cannot cancel": "Viimeistellään, ei voi perua",
+   "Firmware {version} or later": "Järjestelmäohjelmisto {version} tai uudempi",
+-  "Firmware {version} or lower": "Järjestelmäohjelmisto {version} tai vanhempi",
+   "First, choose your drive and select {button}.": "Valitse ensin asemasi ja valitse sitten ”{button}”.",
+   "Folder": "Kansio",
+   "Folder transfer identity does not match.": "Kansiosiirron tunniste ei täsmää.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Vaatii salasanan",
+   "Needs attention": "Vaatii huomiota",
+   "Needs firmware {version} or later": "Vaatii järjestelmäohjelmiston {version} tai uudemman",
+-  "Needs firmware {version} or lower": "Vaatii järjestelmäohjelmiston {version} tai vanhemman",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Uusissa latauksissa tämä asema on valmiiksi valittuna kohdassa Tallennuspaikka. Jos valitset lataukselle toisen aseman, siitä tulee myös oletus.",
+   "New folder": "Uusi kansio",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Uudet pelit tulevat ilman Orbitin uudelleenasennusta. PS5 tarkistaa ne käynnistyksen yhteydessä ja kuuden tunnin välein ja säilyttää tallennetun katalogin offline-selaamista varten.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Jonon tilaa ei voitu tallentaa.",
+   "Queue storage": "Jonon tallennustila",
+   "Queued": "Jonossa",
++  "Reset format order": "Palauta muotojen oletusjärjestys",
+   "RPG": "Roolipeli",
+   "Racing": "Kilpa-ajo",
+   "Read and acknowledge the current download notice before saving sources.": "Lue ja kuittaa nykyinen latausilmoitus ennen lähteiden tallentamista.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Tämä latauslinkki ei vastaa valittua vaihtoehtoa.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Tämä lataus vaatii järjestelmäohjelmiston {version} tai uudemman. Tämän PS5:n versio: {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Tämä lataus vaatii järjestelmäohjelmiston {version} tai uudemman. Tämän PS5:n versio: {current}. Se sisältää backportin vanhemmalle järjestelmäohjelmistolle. Jos haluat käyttää sitä ShadowMount+:n kanssa, siirrä fakelib-kansion sisältävä kansio kohteeseen /data/homebrew/backports/ ja nimeä se {titleId}. Voit tehdä tämän kohdassa {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Tämä lataus vaatii järjestelmäohjelmiston {version} tai vanhemman. Tämän PS5:n versio: {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Tämä latausvaihtoehto ei ole enää saatavilla. Tarkista käytössä olevat lähteesi ja valitse sitten peli ja lähde kohdassa Selaa.",
+   "This drive is not connected.": "Tämä asema ei ole kytkettynä.",
+   "This drive or folder isn't there anymore.": "Tätä asemaa tai kansiota ei ole enää olemassa.",
+diff --git a/i18n/fr.json b/i18n/fr.json
+index cefaf50..e0259ba 100644
+--- a/i18n/fr.json
++++ b/i18n/fr.json
+@@ -569,6 +569,7 @@
+   "File": "Fichier",
+   "File activity": "Activité des fichiers",
+   "File details": "Détails du fichier",
++  "File format preference": "Ordre de préférence des formats de fichier",
+   "File link needs review": "Lien de fichier à vérifier",
+   "File needs manual review": "Fichier à vérifier manuellement",
+   "File operation progress": "Progression de l’opération de fichier",
+@@ -596,7 +597,6 @@
+   "Finishing": "Finalisation",
+   "Finishing, cannot cancel": "Finalisation, annulation impossible",
+   "Firmware {version} or later": "Firmware {version} ou ultérieur",
+-  "Firmware {version} or lower": "Firmware {version} ou antérieur",
+   "First, choose your drive and select {button}.": "Choisissez d’abord votre disque, puis sélectionnez {button}.",
+   "Folder": "Dossier",
+   "Folder transfer identity does not match.": "L’identité du transfert de dossier ne correspond pas.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Mot de passe requis",
+   "Needs attention": "Demande votre attention",
+   "Needs firmware {version} or later": "Nécessite le firmware {version} ou ultérieur",
+-  "Needs firmware {version} or lower": "Nécessite le firmware {version} ou antérieur",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Les nouveaux téléchargements commencent avec ce disque sélectionné dans Enregistrer sur. Choisir un autre disque pour un téléchargement en fait aussi le disque par défaut.",
+   "New folder": "Nouveau dossier",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Les nouveaux jeux arrivent sans réinstaller Orbit. Votre PS5 vérifie au démarrage et toutes les six heures, et conserve un catalogue pour naviguer hors ligne.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "L’état de la file d’attente n’a pas pu être enregistré.",
+   "Queue storage": "Stockage de la file d’attente",
+   "Queued": "En attente",
++  "Reset format order": "Réinitialiser l’ordre des formats",
+   "RPG": "Jeu de rôle",
+   "Racing": "Course",
+   "Read and acknowledge the current download notice before saving sources.": "Lisez et acceptez l’avis de téléchargement actuel avant d’enregistrer les sources.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Ce lien de téléchargement ne correspond pas à l’option sélectionnée.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Ce téléchargement nécessite le firmware {version} ou ultérieur. Cette PS5 est en {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Ce téléchargement nécessite le firmware {version} ou ultérieur. Cette PS5 est en {current}. Il comprend un backport pour les firmwares plus anciens. Pour l’utiliser avec ShadowMount+, déplacez le dossier qui contient fakelib vers /data/homebrew/backports/ et renommez-le {titleId}. Vous pouvez le faire dans {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Ce téléchargement nécessite le firmware {version} ou antérieur. Cette PS5 est en {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Cette option de téléchargement n’est plus disponible. Vérifiez vos sources activées, puis choisissez un jeu et une source dans Parcourir.",
+   "This drive is not connected.": "Ce disque n’est pas branché.",
+   "This drive or folder isn't there anymore.": "Ce disque ou ce dossier n’existe plus.",
+diff --git a/i18n/hu.json b/i18n/hu.json
+index 7d46814..e2cd40b 100644
+--- a/i18n/hu.json
++++ b/i18n/hu.json
+@@ -569,6 +569,7 @@
+   "File": "Fájl",
+   "File activity": "Fájltevékenység",
+   "File details": "Fájl részletei",
++  "File format preference": "Fájlformátumok preferált sorrendje",
+   "File link needs review": "A fájlhivatkozás ellenőrzést igényel",
+   "File needs manual review": "A fájl kézi ellenőrzést igényel",
+   "File operation progress": "Fájlművelet folyamata",
+@@ -596,7 +597,6 @@
+   "Finishing": "Befejezés",
+   "Finishing, cannot cancel": "Befejezés folyamatban, nem szakítható meg",
+   "Firmware {version} or later": "{version} vagy újabb firmware",
+-  "Firmware {version} or lower": "{version} vagy régebbi firmware",
+   "First, choose your drive and select {button}.": "Először válaszd ki a meghajtót, majd válaszd a(z) {button} lehetőséget.",
+   "Folder": "Mappa",
+   "Folder transfer identity does not match.": "A mappaátvitel azonosító adatai nem egyeznek.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Jelszó szükséges",
+   "Needs attention": "Figyelmet igényel",
+   "Needs firmware {version} or later": "{version} vagy újabb firmware szükséges",
+-  "Needs firmware {version} or lower": "{version} vagy régebbi firmware szükséges",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Az új letöltések ezzel a meghajtóval indulnak a Mentés ide beállítás alatt. Ha másik meghajtót választasz egy letöltéshez, az lesz az alapértelmezett.",
+   "New folder": "Új mappa",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Az új játékok az Orbit újratelepítése nélkül érkeznek. A PS5 indításkor és hatóránként ellenőriz, és mentett katalógust tart fenn az offline böngészéshez.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "A várólista állapotát nem sikerült menteni.",
+   "Queue storage": "Várólista tárhelye",
+   "Queued": "Várólistán",
++  "Reset format order": "Formátumsorrend visszaállítása",
+   "RPG": "Szerepjáték",
+   "Racing": "Versenyzés",
+   "Read and acknowledge the current download notice before saving sources.": "A források mentése előtt olvasd el és fogadd el az aktuális letöltési tájékoztatót.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Ez a letöltési hivatkozás nem egyezik a kiválasztott opcióval.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Ehhez a letöltéshez {version} vagy újabb firmware szükséges. Ezen a PS5-ön {current} fut.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Ehhez a letöltéshez {version} vagy újabb firmware szükséges. Ezen a PS5-ön {current} fut. Tartalmaz egy backportot régebbi firmware-hez. Ha a ShadowMount+-szal szeretnéd használni, helyezd át a fakelib mappát tartalmazó mappát ide: /data/homebrew/backports/, és nevezd át erre: {titleId}. Ezt itt teheted meg: {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Ehhez a letöltéshez {version} vagy régebbi firmware szükséges. Ezen a PS5-ön {current} fut.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Ez a letöltési lehetőség már nem érhető el. Ellenőrizd az engedélyezett forrásaidat, majd válassz játékot és forrást a Böngészésben.",
+   "This drive is not connected.": "Ez a meghajtó nincs csatlakoztatva.",
+   "This drive or folder isn't there anymore.": "Ez a meghajtó vagy mappa már nem létezik.",
+diff --git a/i18n/id.json b/i18n/id.json
+index 8e29725..5f96d1c 100644
+--- a/i18n/id.json
++++ b/i18n/id.json
+@@ -569,6 +569,7 @@
+   "File": "File",
+   "File activity": "Aktivitas file",
+   "File details": "Detail file",
++  "File format preference": "Urutan format file pilihan",
+   "File link needs review": "Tautan berkas perlu diperiksa",
+   "File needs manual review": "Berkas perlu diperiksa secara manual",
+   "File operation progress": "Progres operasi file",
+@@ -596,7 +597,6 @@
+   "Finishing": "Menyelesaikan",
+   "Finishing, cannot cancel": "Menyelesaikan, tidak dapat dibatalkan",
+   "Firmware {version} or later": "Firmware {version} atau lebih baru",
+-  "Firmware {version} or lower": "Firmware {version} atau lebih lama",
+   "First, choose your drive and select {button}.": "Pertama, pilih drive Anda dan pilih {button}.",
+   "Folder": "Folder",
+   "Folder transfer identity does not match.": "Identitas transfer folder tidak cocok.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Perlu kata sandi",
+   "Needs attention": "Perlu perhatian",
+   "Needs firmware {version} or later": "Perlu firmware {version} atau lebih baru",
+-  "Needs firmware {version} or lower": "Perlu firmware {version} atau lebih lama",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Unduhan baru dimulai dengan drive ini terpilih di Simpan ke. Memilih drive lain untuk sebuah unduhan juga menjadikannya bawaan.",
+   "New folder": "Folder baru",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Game baru hadir tanpa perlu menginstal ulang Orbit. PS5 Anda memeriksa saat dinyalakan dan setiap enam jam, serta menyimpan katalog untuk penelusuran offline.",
+@@ -1096,6 +1095,7 @@
+   "Queue state could not be saved.": "Status antrean tidak dapat disimpan.",
+   "Queue storage": "Penyimpanan antrean",
+   "Queued": "Dalam antrean",
++  "Reset format order": "Atur ulang urutan format",
+   "RPG": "RPG",
+   "Racing": "Balapan",
+   "Read and acknowledge the current download notice before saving sources.": "Baca dan setujui pemberitahuan unduhan saat ini sebelum menyimpan sumber.",
+@@ -1555,7 +1555,6 @@
+   "This download link doesn't match the selected option.": "Tautan unduhan ini tidak cocok dengan opsi yang dipilih.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Unduhan ini memerlukan firmware {version} atau lebih baru. PS5 ini menggunakan {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Unduhan ini memerlukan firmware {version} atau lebih baru. PS5 ini menggunakan {current}. Unduhan ini menyertakan backport untuk firmware yang lebih lama. Untuk menggunakannya dengan ShadowMount+, pindahkan folder yang berisi fakelib ke /data/homebrew/backports/ dan beri nama {titleId}. Anda dapat melakukannya di {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Unduhan ini memerlukan firmware {version} atau lebih lama. PS5 ini menggunakan {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Opsi unduhan ini tidak lagi tersedia. Periksa sumber yang Anda aktifkan, lalu pilih game dan sumber di Telusuri.",
+   "This drive is not connected.": "Drive ini tidak terhubung.",
+   "This drive or folder isn't there anymore.": "Drive atau folder ini sudah tidak ada.",
+diff --git a/i18n/it.json b/i18n/it.json
+index cffae7b..32ba475 100644
+--- a/i18n/it.json
++++ b/i18n/it.json
+@@ -569,6 +569,7 @@
+   "File": "File",
+   "File activity": "Attività sui file",
+   "File details": "Dettagli del file",
++  "File format preference": "Ordine di preferenza dei formati file",
+   "File link needs review": "Il collegamento al file va verificato",
+   "File needs manual review": "Il file richiede una verifica manuale",
+   "File operation progress": "Avanzamento dell’operazione sui file",
+@@ -596,7 +597,6 @@
+   "Finishing": "Completamento",
+   "Finishing, cannot cancel": "Completamento, impossibile annullare",
+   "Firmware {version} or later": "Firmware {version} o successivo",
+-  "Firmware {version} or lower": "Firmware {version} o precedente",
+   "First, choose your drive and select {button}.": "Prima scegli l’unità e seleziona {button}.",
+   "Folder": "Cartella",
+   "Folder transfer identity does not match.": "L’identità del trasferimento della cartella non corrisponde.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Password richiesta",
+   "Needs attention": "Richiede attenzione",
+   "Needs firmware {version} or later": "Richiede il firmware {version} o successivo",
+-  "Needs firmware {version} or lower": "Richiede il firmware {version} o precedente",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "I nuovi download partono con questa unità selezionata in Salva su. Scegliere un’altra unità per un download la rende anche predefinita.",
+   "New folder": "Nuova cartella",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "I nuovi giochi arrivano senza reinstallare Orbit. La tua PS5 controlla all’avvio e ogni sei ore, e conserva un catalogo salvato per la consultazione offline.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "Non è stato possibile salvare lo stato della coda.",
+   "Queue storage": "Memoria della coda",
+   "Queued": "In coda",
++  "Reset format order": "Ripristina l’ordine dei formati",
+   "RPG": "Gioco di ruolo",
+   "Racing": "Corse",
+   "Read and acknowledge the current download notice before saving sources.": "Leggi e accetta l’avviso di download attuale prima di salvare le fonti.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Questo link di download non corrisponde all’opzione selezionata.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Questo download richiede il firmware {version} o successivo. Questa PS5 ha il {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Questo download richiede il firmware {version} o successivo. Questa PS5 ha il {current}. Include un backport per firmware precedenti. Per usarlo con ShadowMount+, sposta la cartella che contiene fakelib in /data/homebrew/backports/ e rinominala {titleId}. Puoi farlo in {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Questo download richiede il firmware {version} o precedente. Questa PS5 ha il {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Questa opzione di download non è più disponibile. Controlla le fonti attivate, poi scegli un gioco e una fonte in Sfoglia.",
+   "This drive is not connected.": "Questa unità non è collegata.",
+   "This drive or folder isn't there anymore.": "Questa unità o cartella non esiste più.",
+diff --git a/i18n/ja.json b/i18n/ja.json
+index 9dd1212..dd5852d 100644
+--- a/i18n/ja.json
++++ b/i18n/ja.json
+@@ -569,6 +569,7 @@
+   "File": "ファイル",
+   "File activity": "ファイルのアクティビティ",
+   "File details": "ファイルの詳細",
++  "File format preference": "ファイル形式の優先順位",
+   "File link needs review": "ファイルの参照先を確認する必要があります",
+   "File needs manual review": "ファイルを手動で確認する必要があります",
+   "File operation progress": "ファイル操作の進行状況",
+@@ -596,7 +597,6 @@
+   "Finishing": "完了処理中",
+   "Finishing, cannot cancel": "完了処理中のため、キャンセルできません",
+   "Firmware {version} or later": "ファームウェア{version}以降",
+-  "Firmware {version} or lower": "ファームウェア{version}以前",
+   "First, choose your drive and select {button}.": "まず、ドライブを選択して「{button}」を選択してください。",
+   "Folder": "フォルダー",
+   "Folder transfer identity does not match.": "フォルダー転送の識別情報が一致しません。",
+@@ -800,7 +800,6 @@
+   "Needs a password": "パスワードが必要",
+   "Needs attention": "要対応",
+   "Needs firmware {version} or later": "ファームウェア{version}以降が必要",
+-  "Needs firmware {version} or lower": "ファームウェア{version}以前が必要",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "新しいダウンロードでは、「保存先」でこのドライブが選択された状態になります。ダウンロードで別のドライブを選択すると、そのドライブがデフォルトになります。",
+   "New folder": "新しいフォルダー",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Orbitを再インストールしなくても、新しいゲームが追加されます。PS5は起動時と6時間ごとに確認し、オフラインでも閲覧できるようにカタログを保存します。",
+@@ -1096,6 +1095,7 @@
+   "Queue state could not be saved.": "キューの状態を保存できませんでした。",
+   "Queue storage": "キューの保存領域",
+   "Queued": "キュー内",
++  "Reset format order": "形式の優先順位をリセット",
+   "RPG": "RPG",
+   "Racing": "レース",
+   "Read and acknowledge the current download notice before saving sources.": "ソースを保存する前に、現在のダウンロードに関する注意事項を読んで同意してください。",
+@@ -1555,7 +1555,6 @@
+   "This download link doesn't match the selected option.": "このダウンロードリンクは選択したオプションと一致しません。",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "このダウンロードには、ファームウェア{version}以降が必要です。このPS5は{current}です。",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "このダウンロードには、ファームウェア{version}以降が必要です。このPS5は{current}です。古いファームウェア向けのバックポートが含まれています。ShadowMount+で使うには、fakelibを含むフォルダーを/data/homebrew/backports/に移動し、名前を{titleId}に変更してください。{place}で操作できます。",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "このダウンロードには、ファームウェア{version}以前が必要です。このPS5は{current}です。",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "このダウンロードオプションは利用できなくなりました。有効にしているソースを確認してから、「ブラウズ」でゲームとソースを選択してください。",
+   "This drive is not connected.": "このドライブは接続されていません。",
+   "This drive or folder isn't there anymore.": "このドライブまたはフォルダーはなくなっています。",
+diff --git a/i18n/ko.json b/i18n/ko.json
+index bf7d28f..c1e2bf9 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -569,6 +569,7 @@
+   "File": "파일",
+   "File activity": "파일 활동",
+   "File details": "파일 상세 정보",
++  "File format preference": "파일 형식 우선순위",
+   "File link needs review": "파일 연결을 확인해야 합니다",
+   "File needs manual review": "파일을 직접 확인해야 합니다",
+   "File operation progress": "파일 작업 진행 상황",
+@@ -596,7 +597,6 @@
+   "Finishing": "마무리 중",
+   "Finishing, cannot cancel": "마무리 중, 취소할 수 없음",
+   "Firmware {version} or later": "펌웨어 {version} 이상",
+-  "Firmware {version} or lower": "펌웨어 {version} 이하",
+   "First, choose your drive and select {button}.": "먼저 드라이브를 고른 다음 [{button}]을(를) 선택하세요.",
+   "Folder": "폴더",
+   "Folder transfer identity does not match.": "폴더 전송 식별 정보가 일치하지 않습니다.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "비밀번호 필요",
+   "Needs attention": "확인 필요",
+   "Needs firmware {version} or later": "펌웨어 {version} 이상 필요",
+-  "Needs firmware {version} or lower": "펌웨어 {version} 이하 필요",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "새 다운로드는 [저장 위치]에서 이 드라이브가 선택된 상태로 시작됩니다. 다운로드할 때 다른 드라이브를 선택하면 그 드라이브가 기본값이 됩니다.",
+   "New folder": "새 폴더",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Orbit을 다시 설치하지 않아도 새 게임이 추가됩니다. PS5는 시작할 때와 6시간마다 확인하며, 오프라인에서도 둘러볼 수 있도록 카탈로그를 저장해 둡니다.",
+@@ -1096,6 +1095,7 @@
+   "Queue state could not be saved.": "대기열 상태를 저장할 수 없습니다.",
+   "Queue storage": "대기열 저장 공간",
+   "Queued": "대기 중",
++  "Reset format order": "형식 순서 초기화",
+   "RPG": "RPG",
+   "Racing": "레이싱",
+   "Read and acknowledge the current download notice before saving sources.": "소스를 저장하기 전에 현재 다운로드 안내를 읽고 확인하세요.",
+@@ -1555,7 +1555,6 @@
+   "This download link doesn't match the selected option.": "이 다운로드 링크가 선택한 옵션과 일치하지 않습니다.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "이 다운로드에는 펌웨어 {version} 이상이 필요합니다. 이 PS5의 펌웨어는 {current}입니다.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "이 다운로드에는 펌웨어 {version} 이상이 필요합니다. 이 PS5의 펌웨어는 {current}입니다. 이전 펌웨어용 백포트가 포함되어 있습니다. ShadowMount+에서 사용하려면 fakelib가 들어 있는 폴더를 /data/homebrew/backports/로 옮기고 이름을 {titleId}(으)로 바꾸세요. {place}에서 할 수 있습니다.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "이 다운로드에는 펌웨어 {version} 이하가 필요합니다. 이 PS5의 펌웨어는 {current}입니다.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "이 다운로드 옵션을 더 이상 사용할 수 없습니다. 활성화된 소스를 확인한 다음 [둘러보기]에서 게임과 소스를 선택하세요.",
+   "This drive is not connected.": "이 드라이브가 연결되어 있지 않습니다.",
+   "This drive or folder isn't there anymore.": "이 드라이브나 폴더가 더 이상 없습니다.",
+diff --git a/i18n/nb.json b/i18n/nb.json
+index f1565c3..da6e40c 100644
+--- a/i18n/nb.json
++++ b/i18n/nb.json
+@@ -569,6 +569,7 @@
+   "File": "Fil",
+   "File activity": "Filaktivitet",
+   "File details": "Fildetaljer",
++  "File format preference": "Foretrukket rekkefølge for filformater",
+   "File link needs review": "Fillenken må gjennomgås",
+   "File needs manual review": "Filen må gjennomgås manuelt",
+   "File operation progress": "Fremdrift for filoperasjon",
+@@ -596,7 +597,6 @@
+   "Finishing": "Fullfører",
+   "Finishing, cannot cancel": "Fullfører, kan ikke avbrytes",
+   "Firmware {version} or later": "Fastvare {version} eller nyere",
+-  "Firmware {version} or lower": "Fastvare {version} eller eldre",
+   "First, choose your drive and select {button}.": "Velg først stasjonen, og velg deretter {button}.",
+   "Folder": "Mappe",
+   "Folder transfer identity does not match.": "Identiteten til mappeoverføringen samsvarer ikke.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Krever passord",
+   "Needs attention": "Krever oppmerksomhet",
+   "Needs firmware {version} or later": "Krever fastvare {version} eller nyere",
+-  "Needs firmware {version} or lower": "Krever fastvare {version} eller eldre",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nye nedlastinger starter med denne stasjonen valgt under «Lagre på». Hvis du velger en annen stasjon for en nedlasting, blir den også standard.",
+   "New folder": "Ny mappe",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nye spill kommer uten at du må installere Orbit på nytt. PS5-en sjekker ved oppstart og hver sjette time og beholder en lagret katalog, slik at du kan bla gjennom den uten nett.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Køstatusen kunne ikke lagres.",
+   "Queue storage": "Lagring av kø",
+   "Queued": "I kø",
++  "Reset format order": "Tilbakestill formatrekkefølgen",
+   "RPG": "RPG",
+   "Racing": "Racing",
+   "Read and acknowledge the current download notice before saving sources.": "Les og bekreft den gjeldende nedlastingsmerknaden før du lagrer kilder.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Denne nedlastingslenken samsvarer ikke med det valgte alternativet.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Denne nedlastingen krever fastvare {version} eller nyere. Denne PS5-en har {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Denne nedlastingen krever fastvare {version} eller nyere. Denne PS5-en har {current}. Den inneholder en backport for eldre fastvare. For å bruke den med ShadowMount+ flytter du mappen som inneholder fakelib, til /data/homebrew/backports/ og gir den navnet {titleId}. Du kan gjøre dette under {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Denne nedlastingen krever fastvare {version} eller eldre. Denne PS5-en har {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Dette nedlastingsalternativet er ikke lenger tilgjengelig. Kontroller kildene du har aktivert, og velg deretter et spill og en kilde i «Bla gjennom».",
+   "This drive is not connected.": "Denne stasjonen er ikke tilkoblet.",
+   "This drive or folder isn't there anymore.": "Denne stasjonen eller mappen finnes ikke lenger.",
+diff --git a/i18n/nl.json b/i18n/nl.json
+index c84b816..3a6c6f7 100644
+--- a/i18n/nl.json
++++ b/i18n/nl.json
+@@ -569,6 +569,7 @@
+   "File": "Bestand",
+   "File activity": "Bestandsactiviteit",
+   "File details": "Bestandsdetails",
++  "File format preference": "Voorkeursvolgorde voor bestandsindelingen",
+   "File link needs review": "Bestandsverwijzing moet worden nagekeken",
+   "File needs manual review": "Bestand moet handmatig worden nagekeken",
+   "File operation progress": "Voortgang van bestandsbewerking",
+@@ -596,7 +597,6 @@
+   "Finishing": "Afronden",
+   "Finishing, cannot cancel": "Afronden, annuleren niet mogelijk",
+   "Firmware {version} or later": "Firmware {version} of nieuwer",
+-  "Firmware {version} or lower": "Firmware {version} of ouder",
+   "First, choose your drive and select {button}.": "Kies eerst je schijf en selecteer {button}.",
+   "Folder": "Map",
+   "Folder transfer identity does not match.": "De identiteit van de mapoverdracht komt niet overeen.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Wachtwoord nodig",
+   "Needs attention": "Vraagt aandacht",
+   "Needs firmware {version} or later": "Vereist firmware {version} of nieuwer",
+-  "Needs firmware {version} or lower": "Vereist firmware {version} of ouder",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nieuwe downloads beginnen met deze schijf geselecteerd onder Opslaan op. Als je voor een download een andere schijf kiest, wordt die de standaard.",
+   "New folder": "Nieuwe map",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nieuwe games komen binnen zonder Orbit opnieuw te installeren. Je PS5 controleert bij het opstarten en elke zes uur, en bewaart een catalogus om offline te bladeren.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "De wachtrijstatus kon niet worden opgeslagen.",
+   "Queue storage": "Wachtrijopslag",
+   "Queued": "In wachtrij",
++  "Reset format order": "Volgorde van indelingen herstellen",
+   "RPG": "Rollenspel",
+   "Racing": "Racen",
+   "Read and acknowledge the current download notice before saving sources.": "Lees en bevestig de huidige downloadmelding voordat je bronnen opslaat.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Deze downloadlink past niet bij de gekozen optie.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Deze download vereist firmware {version} of nieuwer. Deze PS5 draait {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Deze download vereist firmware {version} of nieuwer. Deze PS5 draait {current}. Er zit een backport voor oudere firmware bij. Om die met ShadowMount+ te gebruiken, verplaats je de map met fakelib naar /data/homebrew/backports/ en geef je die de naam {titleId}. Dat kan via {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Deze download vereist firmware {version} of ouder. Deze PS5 draait {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Deze downloadoptie is niet meer beschikbaar. Controleer je ingeschakelde bronnen en kies dan een game en bron onder Bladeren.",
+   "This drive is not connected.": "Deze schijf is niet aangesloten.",
+   "This drive or folder isn't there anymore.": "Deze schijf of map bestaat niet meer.",
+diff --git a/i18n/pl.json b/i18n/pl.json
+index 64d7579..d77c2f0 100644
+--- a/i18n/pl.json
++++ b/i18n/pl.json
+@@ -569,6 +569,7 @@
+   "File": "Plik",
+   "File activity": "Aktywność plików",
+   "File details": "Szczegóły pliku",
++  "File format preference": "Preferowana kolejność formatów plików",
+   "File link needs review": "Odwołanie do pliku wymaga sprawdzenia",
+   "File needs manual review": "Plik wymaga ręcznego sprawdzenia",
+   "File operation progress": "Postęp operacji na plikach",
+@@ -596,7 +597,6 @@
+   "Finishing": "Kończenie",
+   "Finishing, cannot cancel": "Kończenie, nie można anulować",
+   "Firmware {version} or later": "Oprogramowanie {version} lub nowsze",
+-  "Firmware {version} or lower": "Oprogramowanie {version} lub starsze",
+   "First, choose your drive and select {button}.": "Najpierw wybierz dysk, a następnie {button}.",
+   "Folder": "Folder",
+   "Folder transfer identity does not match.": "Tożsamość transferu folderu nie zgadza się.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Wymaga hasła",
+   "Needs attention": "Wymaga uwagi",
+   "Needs firmware {version} or later": "Wymaga oprogramowania {version} lub nowszego",
+-  "Needs firmware {version} or lower": "Wymaga oprogramowania {version} lub starszego",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nowe pobieranie zaczyna się z tym dyskiem wybranym w Zapisz na. Wybranie innego dysku dla pobierania również ustawia go jako domyślny.",
+   "New folder": "Nowy folder",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nowe gry pojawiają się bez ponownej instalacji Orbit. PS5 sprawdza je przy starcie i co sześć godzin oraz przechowuje zapisany katalog do przeglądania offline.",
+@@ -1099,6 +1098,7 @@
+   "Queue state could not be saved.": "Nie udało się zapisać stanu kolejki.",
+   "Queue storage": "Pamięć kolejki",
+   "Queued": "W kolejce",
++  "Reset format order": "Przywróć kolejność formatów",
+   "RPG": "RPG",
+   "Racing": "Wyścigi",
+   "Read and acknowledge the current download notice before saving sources.": "Przeczytaj i potwierdź bieżącą informację o pobieraniu przed zapisaniem źródeł.",
+@@ -1558,7 +1558,6 @@
+   "This download link doesn't match the selected option.": "Ten link do pobrania nie pasuje do wybranej opcji.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "To pobranie wymaga oprogramowania {version} lub nowszego. Ta PS5 ma {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "To pobranie wymaga oprogramowania {version} lub nowszego. Ta PS5 ma {current}. Zawiera backport dla starszego oprogramowania. Aby użyć go z ShadowMount+, przenieś folder zawierający fakelib do /data/homebrew/backports/ i nazwij go {titleId}. Możesz to zrobić w sekcji {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "To pobranie wymaga oprogramowania {version} lub starszego. Ta PS5 ma {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Ta opcja pobierania nie jest już dostępna. Sprawdź włączone źródła, a potem wybierz grę i źródło w sekcji Przeglądaj.",
+   "This drive is not connected.": "Ten dysk nie jest podłączony.",
+   "This drive or folder isn't there anymore.": "Ten dysk lub folder już nie istnieje.",
+diff --git a/i18n/pt-BR.json b/i18n/pt-BR.json
+index 926e575..226c618 100644
+--- a/i18n/pt-BR.json
++++ b/i18n/pt-BR.json
+@@ -569,6 +569,7 @@
+   "File": "Arquivo",
+   "File activity": "Atividade de arquivos",
+   "File details": "Detalhes do arquivo",
++  "File format preference": "Ordem de preferência dos formatos de arquivo",
+   "File link needs review": "O vínculo do arquivo precisa ser revisado",
+   "File needs manual review": "O arquivo precisa de revisão manual",
+   "File operation progress": "Progresso da operação de arquivos",
+@@ -596,7 +597,6 @@
+   "Finishing": "Finalizando",
+   "Finishing, cannot cancel": "Finalizando, não é possível cancelar",
+   "Firmware {version} or later": "Firmware {version} ou posterior",
+-  "Firmware {version} or lower": "Firmware {version} ou anterior",
+   "First, choose your drive and select {button}.": "Primeiro escolha sua unidade e selecione {button}.",
+   "Folder": "Pasta",
+   "Folder transfer identity does not match.": "A identidade da transferência de pasta não corresponde.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Requer senha",
+   "Needs attention": "Precisa de atenção",
+   "Needs firmware {version} or later": "Requer firmware {version} ou posterior",
+-  "Needs firmware {version} or lower": "Requer firmware {version} ou anterior",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Novos downloads começam com esta unidade selecionada em Salvar em. Escolher outra unidade para um download também a torna padrão.",
+   "New folder": "Nova pasta",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Novos jogos chegam sem reinstalar o Orbit. Seu PS5 verifica ao iniciar e a cada seis horas, e mantém um catálogo salvo para navegar offline.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "Não foi possível salvar o estado da fila.",
+   "Queue storage": "Armazenamento da fila",
+   "Queued": "Na fila",
++  "Reset format order": "Redefinir a ordem dos formatos",
+   "RPG": "RPG",
+   "Racing": "Corrida",
+   "Read and acknowledge the current download notice before saving sources.": "Leia e aceite o aviso de download atual antes de salvar as fontes.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Este link de download não corresponde à opção selecionada.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Este download requer firmware {version} ou posterior. Este PS5 está no {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Este download requer firmware {version} ou posterior. Este PS5 está no {current}. Ele inclui um backport para firmwares mais antigos. Para usá-lo com o ShadowMount+, mova a pasta que contém fakelib para /data/homebrew/backports/ e renomeie-a como {titleId}. Você pode fazer isso em {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Este download requer firmware {version} ou anterior. Este PS5 está no {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Esta opção de download não está mais disponível. Verifique suas fontes ativadas e escolha um jogo e uma fonte em Explorar.",
+   "This drive is not connected.": "Esta unidade não está conectada.",
+   "This drive or folder isn't there anymore.": "Esta unidade ou pasta não existe mais.",
+diff --git a/i18n/pt-PT.json b/i18n/pt-PT.json
+index 28fa8f7..f26b340 100644
+--- a/i18n/pt-PT.json
++++ b/i18n/pt-PT.json
+@@ -569,6 +569,7 @@
+   "File": "Ficheiro",
+   "File activity": "Atividade de ficheiros",
+   "File details": "Detalhes do ficheiro",
++  "File format preference": "Ordem de preferência dos formatos de ficheiro",
+   "File link needs review": "O ligação do ficheiro precisa ser revista",
+   "File needs manual review": "O ficheiro precisa de verificação manual",
+   "File operation progress": "Progresso da operação de ficheiros",
+@@ -596,7 +597,6 @@
+   "Finishing": "A concluir",
+   "Finishing, cannot cancel": "A concluir, não é possível cancelar",
+   "Firmware {version} or later": "Firmware {version} ou posterior",
+-  "Firmware {version} or lower": "Firmware {version} ou inferior",
+   "First, choose your drive and select {button}.": "Primeiro, escolha a unidade e selecione {button}.",
+   "Folder": "Pasta",
+   "Folder transfer identity does not match.": "A identidade do envio da pasta não corresponde.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Requer palavra-passe",
+   "Needs attention": "Requer atenção",
+   "Needs firmware {version} or later": "Requer firmware {version} ou posterior",
+-  "Needs firmware {version} or lower": "Requer firmware {version} ou inferior",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "As novas transferências começam com esta unidade selecionada em Guardar em. Escolher outra unidade para uma transferência também a torna a predefinida.",
+   "New folder": "Nova pasta",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Os novos jogos chegam sem reinstalar o Orbit. A PS5 verifica ao arrancar e a cada seis horas, e mantém um catálogo guardado para explorar sem ligação.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "Não foi possível guardar o estado da fila.",
+   "Queue storage": "Armazenamento da fila",
+   "Queued": "Em fila",
++  "Reset format order": "Repor a ordem dos formatos",
+   "RPG": "RPG",
+   "Racing": "Corridas",
+   "Read and acknowledge the current download notice before saving sources.": "Leia e aceite o aviso de transferência atual antes de guardar as fontes.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Esta ligação de transferência não corresponde à opção selecionada.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Esta transferência requer firmware {version} ou posterior. Esta PS5 tem a versão {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Esta transferência requer firmware {version} ou posterior. Esta PS5 tem a versão {current}. Inclui um backport para firmware mais antigo. Para o utilizar com o ShadowMount+, mova a pasta que contém fakelib para /data/homebrew/backports/ e dê-lhe o nome {titleId}. Pode fazê-lo em {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Esta transferência requer firmware {version} ou inferior. Esta PS5 tem a versão {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Esta opção de transferência já não está disponível. Verifique as fontes ativadas e escolha um jogo e uma fonte em Explorar.",
+   "This drive is not connected.": "Esta unidade não está ligada.",
+   "This drive or folder isn't there anymore.": "Esta unidade ou pasta já não existe.",
+diff --git a/i18n/ro.json b/i18n/ro.json
+index e74fa07..d2bcb12 100644
+--- a/i18n/ro.json
++++ b/i18n/ro.json
+@@ -569,6 +569,7 @@
+   "File": "Fișier",
+   "File activity": "Activitate fișiere",
+   "File details": "Detalii fișier",
++  "File format preference": "Ordinea preferată a formatelor de fișiere",
+   "File link needs review": "Legătura către fișier trebuie verificată",
+   "File needs manual review": "Fișierul necesită verificare manuală",
+   "File operation progress": "Progresul operațiunii cu fișiere",
+@@ -596,7 +597,6 @@
+   "Finishing": "Se finalizează",
+   "Finishing, cannot cancel": "Se finalizează, nu se poate anula",
+   "Firmware {version} or later": "Firmware {version} sau mai nou",
+-  "Firmware {version} or lower": "Firmware {version} sau mai vechi",
+   "First, choose your drive and select {button}.": "Mai întâi, alegeți unitatea și selectați {button}.",
+   "Folder": "Folder",
+   "Folder transfer identity does not match.": "Identitatea transferului de folder nu corespunde.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Necesită parolă",
+   "Needs attention": "Necesită atenție",
+   "Needs firmware {version} or later": "Necesită firmware {version} sau mai nou",
+-  "Needs firmware {version} or lower": "Necesită firmware {version} sau mai vechi",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Descărcările noi încep cu această unitate selectată la „Salvați pe”. Dacă alegeți altă unitate pentru o descărcare, aceasta devine și unitatea implicită.",
+   "New folder": "Folder nou",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Jocurile noi apar fără a reinstala Orbit. PS5 verifică la pornire și la fiecare șase ore și păstrează un catalog salvat pentru explorare offline.",
+@@ -1098,6 +1097,7 @@
+   "Queue state could not be saved.": "Starea cozii nu a putut fi salvată.",
+   "Queue storage": "Stocarea cozii",
+   "Queued": "În coadă",
++  "Reset format order": "Resetează ordinea formatelor",
+   "RPG": "RPG",
+   "Racing": "Curse",
+   "Read and acknowledge the current download notice before saving sources.": "Citiți și confirmați avizul actual privind descărcările înainte de a salva sursele.",
+@@ -1557,7 +1557,6 @@
+   "This download link doesn't match the selected option.": "Acest link de descărcare nu corespunde opțiunii selectate.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Această descărcare necesită firmware {version} sau mai nou. Acest PS5 are firmware {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Această descărcare necesită firmware {version} sau mai nou. Acest PS5 are firmware {current}. Include un backport pentru firmware mai vechi. Pentru a-l folosi cu ShadowMount+, mutați folderul care conține fakelib în /data/homebrew/backports/ și denumiți-l {titleId}. Puteți face asta în {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Această descărcare necesită firmware {version} sau mai vechi. Acest PS5 are firmware {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Această opțiune de descărcare nu mai este disponibilă. Verificați sursele activate, apoi alegeți un joc și o sursă din Explorare.",
+   "This drive is not connected.": "Această unitate nu este conectată.",
+   "This drive or folder isn't there anymore.": "Această unitate sau acest folder nu mai există.",
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 0b52b65..741a225 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -569,6 +569,7 @@
+   "File": "Файл",
+   "File activity": "Операции с файлами",
+   "File details": "Сведения о файле",
++  "File format preference": "Порядок предпочтения форматов файлов",
+   "File link needs review": "Ссылка на файл требует проверки",
+   "File needs manual review": "Файл требует ручной проверки",
+   "File operation progress": "Ход операции с файлами",
+@@ -596,7 +597,6 @@
+   "Finishing": "Завершение",
+   "Finishing, cannot cancel": "Завершение, отмена невозможна",
+   "Firmware {version} or later": "Прошивка {version} или новее",
+-  "Firmware {version} or lower": "Прошивка не новее {version}",
+   "First, choose your drive and select {button}.": "Сначала выберите накопитель и нажмите {button}.",
+   "Folder": "Папка",
+   "Folder transfer identity does not match.": "Идентификатор передачи папки не совпадает.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Нужен пароль",
+   "Needs attention": "Требует внимания",
+   "Needs firmware {version} or later": "Нужна прошивка {version} или новее",
+-  "Needs firmware {version} or lower": "Нужна прошивка не новее {version}",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Новые загрузки начинаются с этим накопителем в поле «Сохранить на». Если выбрать для загрузки другой накопитель, он тоже станет накопителем по умолчанию.",
+   "New folder": "Новая папка",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Новые игры появляются без переустановки Orbit. PS5 проверяет их при запуске и каждые шесть часов и хранит сохранённый каталог для просмотра без сети.",
+@@ -1099,6 +1098,7 @@
+   "Queue state could not be saved.": "Не удалось сохранить состояние очереди.",
+   "Queue storage": "Хранение очереди",
+   "Queued": "В очереди",
++  "Reset format order": "Сбросить порядок форматов",
+   "RPG": "Ролевая игра",
+   "Racing": "Гонки",
+   "Read and acknowledge the current download notice before saving sources.": "Перед сохранением источников прочитайте и подтвердите текущее уведомление о загрузках.",
+@@ -1558,7 +1558,6 @@
+   "This download link doesn't match the selected option.": "Эта ссылка на загрузку не соответствует выбранному варианту.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Для этой загрузки нужна прошивка {version} или новее. На этой PS5 — {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Для этой загрузки нужна прошивка {version} или новее. На этой PS5 — {current}. В неё входит бэкпорт для более старых прошивок. Чтобы использовать его с ShadowMount+, переместите папку с fakelib в /data/homebrew/backports/ и назовите её {titleId}. Это можно сделать в разделе {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Для этой загрузки нужна прошивка не новее {version}. На этой PS5 — {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Этот вариант загрузки больше недоступен. Проверьте включённые источники и выберите игру и источник в разделе «Обзор».",
+   "This drive is not connected.": "Этот накопитель не подключён.",
+   "This drive or folder isn't there anymore.": "Этого накопителя или папки больше нет.",
+diff --git a/i18n/sv.json b/i18n/sv.json
+index b393d0b..02f40ed 100644
+--- a/i18n/sv.json
++++ b/i18n/sv.json
+@@ -569,6 +569,7 @@
+   "File": "Fil",
+   "File activity": "Filaktivitet",
+   "File details": "Filinformation",
++  "File format preference": "Prioritetsordning för filformat",
+   "File link needs review": "Fillänken behöver granskas",
+   "File needs manual review": "Filen behöver granskas manuellt",
+   "File operation progress": "Förlopp för filåtgärd",
+@@ -596,7 +597,6 @@
+   "Finishing": "Slutför",
+   "Finishing, cannot cancel": "Slutför, kan inte avbrytas",
+   "Firmware {version} or later": "Firmware {version} eller senare",
+-  "Firmware {version} or lower": "Firmware {version} eller lägre",
+   "First, choose your drive and select {button}.": "Välj först din enhet och välj sedan {button}.",
+   "Folder": "Mapp",
+   "Folder transfer identity does not match.": "Mappöverföringens identitet matchar inte.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Kräver lösenord",
+   "Needs attention": "Kräver åtgärd",
+   "Needs firmware {version} or later": "Kräver firmware {version} eller senare",
+-  "Needs firmware {version} or lower": "Kräver firmware {version} eller lägre",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Nya nedladdningar startar med den här enheten vald under Spara på. Om du väljer en annan enhet för en nedladdning blir den också standard.",
+   "New folder": "Ny mapp",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Nya spel dyker upp utan att du behöver installera om Orbit. Din PS5 söker vid start och var sjätte timme och sparar en katalog så att du kan bläddra offline.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Köns status kunde inte sparas.",
+   "Queue storage": "Lagring för kön",
+   "Queued": "I kö",
++  "Reset format order": "Återställ formatordningen",
+   "RPG": "Rollspel",
+   "Racing": "Racing",
+   "Read and acknowledge the current download notice before saving sources.": "Läs och godkänn det aktuella nedladdningsmeddelandet innan du sparar källor.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Den här nedladdningslänken matchar inte det valda alternativet.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Den här nedladdningen kräver firmware {version} eller senare. Den här PS5-konsolen har {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Den här nedladdningen kräver firmware {version} eller senare. Den här PS5-konsolen har {current}. Den innehåller en backport för äldre firmware. Om du vill använda den med ShadowMount+ flyttar du mappen som innehåller fakelib till /data/homebrew/backports/ och ger den namnet {titleId}. Det kan du göra under {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Den här nedladdningen kräver firmware {version} eller lägre. Den här PS5-konsolen har {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Det här nedladdningsalternativet är inte längre tillgängligt. Kontrollera dina aktiverade källor och välj sedan ett spel och en källa i Bläddra.",
+   "This drive is not connected.": "Den här enheten är inte ansluten.",
+   "This drive or folder isn't there anymore.": "Den här enheten eller mappen finns inte längre.",
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 8fc35ff..0352dc0 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -569,6 +569,7 @@
+   "File": "Dosya",
+   "File activity": "Dosya etkinliği",
+   "File details": "Dosya ayrıntıları",
++  "File format preference": "Dosya biçimi tercih sırası",
+   "File link needs review": "Dosya bağlantısı incelenmeli",
+   "File needs manual review": "Dosya elle incelenmeli",
+   "File operation progress": "Dosya işlemi ilerlemesi",
+@@ -596,7 +597,6 @@
+   "Finishing": "Bitiriliyor",
+   "Finishing, cannot cancel": "Bitiriliyor, iptal edilemez",
+   "Firmware {version} or later": "Firmware {version} veya üstü",
+-  "Firmware {version} or lower": "Firmware {version} veya altı",
+   "First, choose your drive and select {button}.": "Önce sürücünüzü seçin ve {button} seçeneğini belirleyin.",
+   "Folder": "Klasör",
+   "Folder transfer identity does not match.": "Klasör aktarımı kimliği eşleşmiyor.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Parola gerekiyor",
+   "Needs attention": "İlgi bekliyor",
+   "Needs firmware {version} or later": "Firmware {version} veya üstü gerekir",
+-  "Needs firmware {version} or lower": "Firmware {version} veya altı gerekir",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Yeni indirmeler Kaydedilecek yer altında bu sürücü seçili olarak başlar. Bir indirme için başka bir sürücü seçmek onu da varsayılan yapar.",
+   "New folder": "Yeni klasör",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Yeni oyunlar Orbit'i yeniden yüklemeden gelir. PS5'iniz açılışta ve altı saatte bir kontrol eder, çevrimdışı göz atmak için kayıtlı bir katalog tutar.",
+@@ -1097,6 +1096,7 @@
+   "Queue state could not be saved.": "Kuyruk durumu kaydedilemedi.",
+   "Queue storage": "Kuyruk depolaması",
+   "Queued": "Kuyrukta",
++  "Reset format order": "Biçim sırasını sıfırla",
+   "RPG": "Rol yapma",
+   "Racing": "Yarış",
+   "Read and acknowledge the current download notice before saving sources.": "Kaynakları kaydetmeden önce geçerli indirme bildirimini okuyup onaylayın.",
+@@ -1556,7 +1556,6 @@
+   "This download link doesn't match the selected option.": "Bu indirme bağlantısı seçilen seçenekle eşleşmiyor.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Bu indirme için firmware {version} veya üstü gerekir. Bu PS5'te {current} var.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Bu indirme için firmware {version} veya üstü gerekir. Bu PS5'te {current} var. Eski firmware sürümleri için bir backport içerir. ShadowMount+ ile kullanmak için fakelib içeren klasörü /data/homebrew/backports/ konumuna taşıyın ve adını {titleId} yapın. Bunu {place} bölümünden yapabilirsiniz.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Bu indirme için firmware {version} veya altı gerekir. Bu PS5'te {current} var.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Bu indirme seçeneği artık kullanılamıyor. Etkin kaynaklarınızı kontrol edin, ardından Göz at bölümünde bir oyun ve kaynak seçin.",
+   "This drive is not connected.": "Bu sürücü bağlı değil.",
+   "This drive or folder isn't there anymore.": "Bu sürücü veya klasör artık yok.",
+diff --git a/i18n/uk.json b/i18n/uk.json
+index 060a498..8a52c7a 100644
+--- a/i18n/uk.json
++++ b/i18n/uk.json
+@@ -569,6 +569,7 @@
+   "File": "Файл",
+   "File activity": "Дії з файлами",
+   "File details": "Відомості про файл",
++  "File format preference": "Пріоритет форматів файлів",
+   "File link needs review": "Посилання на файл потребує перевірки",
+   "File needs manual review": "Файл потребує ручної перевірки",
+   "File operation progress": "Прогрес операції з файлами",
+@@ -596,7 +597,6 @@
+   "Finishing": "Завершення",
+   "Finishing, cannot cancel": "Завершення, скасувати не можна",
+   "Firmware {version} or later": "Прошивка {version} або новіша",
+-  "Firmware {version} or lower": "Прошивка {version} або старіша",
+   "First, choose your drive and select {button}.": "Спершу виберіть накопичувач і натисніть {button}.",
+   "Folder": "Папка",
+   "Folder transfer identity does not match.": "Ідентифікатор передавання папки не збігається.",
+@@ -800,7 +800,6 @@
+   "Needs a password": "Потрібен пароль",
+   "Needs attention": "Потребує уваги",
+   "Needs firmware {version} or later": "Потрібна прошивка {version} або новіша",
+-  "Needs firmware {version} or lower": "Потрібна прошивка {version} або старіша",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "Для нових завантажень у полі «Зберегти на» спочатку вибрано цей накопичувач. Якщо вибрати для завантаження інший накопичувач, він також стане накопичувачем за замовчуванням.",
+   "New folder": "Нова папка",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "Нові ігри з’являються без перевстановлення Orbit. PS5 перевіряє наявність під час запуску та кожні шість годин і зберігає каталог для перегляду без підключення до мережі.",
+@@ -1099,6 +1098,7 @@
+   "Queue state could not be saved.": "Не вдалося зберегти стан черги.",
+   "Queue storage": "Місце для черги",
+   "Queued": "У черзі",
++  "Reset format order": "Скинути порядок форматів",
+   "RPG": "RPG",
+   "Racing": "Перегони",
+   "Read and acknowledge the current download notice before saving sources.": "Перш ніж зберегти джерела, прочитайте й підтвердьте поточне повідомлення про завантаження.",
+@@ -1558,7 +1558,6 @@
+   "This download link doesn't match the selected option.": "Це посилання для завантаження не відповідає вибраному варіанту.",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "Для цього завантаження потрібна прошивка {version} або новіша. На цій PS5 встановлено {current}.",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "Для цього завантаження потрібна прошивка {version} або новіша. На цій PS5 встановлено {current}. Воно містить бекпорт для старіших прошивок. Щоб використати його з ShadowMount+, перемістіть папку з fakelib до /data/homebrew/backports/ і назвіть її {titleId}. Це можна зробити в розділі {place}.",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "Для цього завантаження потрібна прошивка {version} або старіша. На цій PS5 встановлено {current}.",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "Цей варіант завантаження більше недоступний. Перевірте увімкнені джерела, а потім виберіть гру й джерело в розділі «Огляд».",
+   "This drive is not connected.": "Цей накопичувач не під’єднано.",
+   "This drive or folder isn't there anymore.": "Цього накопичувача або папки більше немає.",
+diff --git a/i18n/zh-Hans.json b/i18n/zh-Hans.json
+index 4ff8eea..3ea76dc 100644
+--- a/i18n/zh-Hans.json
++++ b/i18n/zh-Hans.json
+@@ -569,6 +569,7 @@
+   "File": "文件",
+   "File activity": "文件活动",
+   "File details": "文件详情",
++  "File format preference": "文件格式优先顺序",
+   "File link needs review": "需要检查文件链接",
+   "File needs manual review": "需要手动检查文件",
+   "File operation progress": "文件操作进度",
+@@ -596,7 +597,6 @@
+   "Finishing": "正在完成",
+   "Finishing, cannot cancel": "正在完成，无法取消",
+   "Firmware {version} or later": "固件 {version} 或更高版本",
+-  "Firmware {version} or lower": "固件 {version} 或更低版本",
+   "First, choose your drive and select {button}.": "首先，选择你的驱动器并选择“{button}”。",
+   "Folder": "文件夹",
+   "Folder transfer identity does not match.": "文件夹传输标识不匹配。",
+@@ -800,7 +800,6 @@
+   "Needs a password": "需要密码",
+   "Needs attention": "需要处理",
+   "Needs firmware {version} or later": "需要固件 {version} 或更高版本",
+-  "Needs firmware {version} or lower": "需要固件 {version} 或更低版本",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "新的下载会在“保存到”中默认选择此驱动器。为某个下载选择其他驱动器后，该驱动器也会成为默认驱动器。",
+   "New folder": "新建文件夹",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "无需重新安装 Orbit 即可获得新游戏。你的 PS5 会在启动时及每六小时检查一次，并保存一份游戏目录供离线浏览。",
+@@ -1096,6 +1095,7 @@
+   "Queue state could not be saved.": "无法保存队列状态。",
+   "Queue storage": "队列存储",
+   "Queued": "已排队",
++  "Reset format order": "重置格式顺序",
+   "RPG": "角色扮演",
+   "Racing": "竞速",
+   "Read and acknowledge the current download notice before saving sources.": "保存来源前，请阅读并确认当前的下载须知。",
+@@ -1555,7 +1555,6 @@
+   "This download link doesn't match the selected option.": "此下载链接与所选选项不匹配。",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "此下载需要固件 {version} 或更高版本。此 PS5 的固件为 {current}。",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "此下载需要固件 {version} 或更高版本。此 PS5 的固件为 {current}。其中包含适用于旧版固件的 backport。要在 ShadowMount+ 中使用它，请将包含 fakelib 的文件夹移到 /data/homebrew/backports/，并将其命名为 {titleId}。你可以在{place}中完成此操作。",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "此下载需要固件 {version} 或更低版本。此 PS5 的固件为 {current}。",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "此下载选项已不可用。请检查已启用的来源，然后在“浏览”中选择游戏和来源。",
+   "This drive is not connected.": "此驱动器未连接。",
+   "This drive or folder isn't there anymore.": "此驱动器或文件夹已不存在。",
+diff --git a/i18n/zh-Hant.json b/i18n/zh-Hant.json
+index 268bbfd..5a59929 100644
+--- a/i18n/zh-Hant.json
++++ b/i18n/zh-Hant.json
+@@ -569,6 +569,7 @@
+   "File": "檔案",
+   "File activity": "檔案活動",
+   "File details": "檔案詳細資料",
++  "File format preference": "檔案格式優先順序",
+   "File link needs review": "需要檢查檔案連結",
+   "File needs manual review": "需要手動檢查檔案",
+   "File operation progress": "檔案作業進度",
+@@ -596,7 +597,6 @@
+   "Finishing": "正在完成",
+   "Finishing, cannot cancel": "正在完成，無法取消",
+   "Firmware {version} or later": "韌體 {version} 或更新版本",
+-  "Firmware {version} or lower": "韌體 {version} 或更舊版本",
+   "First, choose your drive and select {button}.": "首先，請選擇磁碟，然後選擇 {button}。",
+   "Folder": "資料夾",
+   "Folder transfer identity does not match.": "資料夾傳輸識別資訊不符。",
+@@ -800,7 +800,6 @@
+   "Needs a password": "需要密碼",
+   "Needs attention": "需要處理",
+   "Needs firmware {version} or later": "需要韌體 {version} 或更新版本",
+-  "Needs firmware {version} or lower": "需要韌體 {version} 或更舊版本",
+   "New downloads start with this drive selected under Save to. Choosing another drive for a download also makes it the default.": "新的下載會在「儲存至」中預先選擇此磁碟。為下載選擇其他磁碟時，該磁碟也會成為預設。",
+   "New folder": "新資料夾",
+   "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.": "無需重新安裝 Orbit 即可取得新遊戲。你的 PS5 會在啟動時及每六小時檢查一次，並保留已儲存的目錄以供離線瀏覽。",
+@@ -1096,6 +1095,7 @@
+   "Queue state could not be saved.": "無法儲存佇列狀態。",
+   "Queue storage": "佇列儲存空間",
+   "Queued": "已排入佇列",
++  "Reset format order": "重設格式順序",
+   "RPG": "RPG",
+   "Racing": "賽車",
+   "Read and acknowledge the current download notice before saving sources.": "儲存來源前，請先閱讀並確認目前的下載須知。",
+@@ -1555,7 +1555,6 @@
+   "This download link doesn't match the selected option.": "此下載連結與所選選項不符。",
+   "This download needs firmware {version} or later. This PS5 is on {current}.": "此下載需要韌體 {version} 或更新版本。此 PS5 的韌體為 {current}。",
+   "This download needs firmware {version} or later. This PS5 is on {current}. It includes a backport for older firmware. To use it with ShadowMount+, move the folder that contains fakelib to /data/homebrew/backports/ and name it {titleId}. You can do this in {place}.": "此下載需要韌體 {version} 或更新版本。此 PS5 的韌體為 {current}。其中包含適用於舊版韌體的 backport。若要搭配 ShadowMount+ 使用，請將包含 fakelib 的資料夾移到 /data/homebrew/backports/，並將其命名為 {titleId}。你可以在{place}中執行此操作。",
+-  "This download needs firmware {version} or lower. This PS5 is on {current}.": "此下載需要韌體 {version} 或更舊版本。此 PS5 的韌體為 {current}。",
+   "This download option is no longer available. Check your enabled sources, then choose a game and source in Browse.": "此下載選項已無法使用。請檢查你已啟用的來源，然後在「瀏覽」中選擇遊戲和來源。",
+   "This drive is not connected.": "此磁碟未連接。",
+   "This drive or folder isn't there anymore.": "此磁碟或資料夾已不存在。",
+diff --git a/src/App.tsx b/src/App.tsx
+index c2fd8d9..8e654db 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -20,6 +20,7 @@ import { AnnouncementNotice } from "./AnnouncementNotice";
+ import { NativeAppNotice } from "./NativeAppNotice";
+ import { Loader } from "./Loader";
+ import { DownloadRetrySettings } from "./DownloadRetrySettings";
++import { DownloadFormatPreference } from "./DownloadFormatPreference";
+ import { DownloadConnections, DownloadLimit } from "./DownloadLimit";
+ import { NotificationSettings } from "./NotificationSetting";
+ import { DefaultDrive } from "./DefaultDrive";
+@@ -844,6 +845,9 @@ export default function App() {
+             <DownloadConnections value={orbit.system.downloadConnections} refresh={() => orbit.refresh()} />
+           )}
+           {orbit.system && <DownloadRetrySettings settings={orbit.system} refresh={() => orbit.refresh()} />}
++          {!!orbit.system?.downloadFormatOrder?.length && (
++            <DownloadFormatPreference order={orbit.system.downloadFormatOrder} refresh={() => orbit.refresh()} />
++          )}
+           <PowerSetting system={orbit.system} jobs={orbit.jobs} refresh={() => orbit.refresh()} />
+   </>;
+   // Storage and downloads, the same in Store's dialog and the settings page.
+diff --git a/src/Details.tsx b/src/Details.tsx
+index 2555c00..6a1a649 100644
+--- a/src/Details.tsx
++++ b/src/Details.tsx
+@@ -31,7 +31,7 @@ import { Glyph } from "./interfaces/Glyph";
+ import { PnGroup, PnTile } from "./interfaces/PanoramaParts";
+ import { menuKeys } from "./interfaces/menuKeys";
+ import type { BrowseFilters } from "./browse";
+-import { preferredRelease, rememberChoice } from "./downloadChoice";
++import { rankedReleases, rememberChoice } from "./downloadChoice";
+ import {
+   CinemaEverything,
+   CrossbarEverything,
+@@ -101,13 +101,14 @@ export function Details({
+   // The section the game was opened from, for Crossbar's breadcrumb.
+   section?: string;
+ }) {
++  const options = rankedReleases(game.releases, browseFilters, undefined, browseTorbox, system?.downloadFormatOrder);
+   // Only a drive the user picked (here or before a browser handoff). Until
+   // then the default follows the selected option's size.
+   const [destination, setDestination] = useState(
+       initialSelection?.storageId || "",
+     ),
+     [releaseId, setReleaseId] = useState(
+-      () => initialSelection?.releaseId || preferredRelease(game.releases, browseFilters, undefined, browseTorbox).id,
++      () => initialSelection?.releaseId || options[0].id,
+     ),
+     [pending, setPending] = useState(false),
+     [error, setError] = useState("");
+@@ -713,7 +714,7 @@ export function Details({
+     ].filter(row => !game.addonId || row.key !== "favourite");
+     const menuItems =
+       xbMenu === "version"
+-        ? game.releases.map((option) => ({
++        ? options.map((option) => ({
+             key: option.id,
+             on: release.id === option.id,
+             title: `${option.provider} · ${formatLabel(option)}`,
+@@ -1004,7 +1005,7 @@ export function Details({
+             </PnGroup>
+           )}
+           <PnGroup title={t("Versions")} foot={<p className="pn-group-fine">{t("Available from your enabled sources.")}</p>}>
+-            {game.releases.map((option) => {
++            {options.map((option) => {
+               const presence = releaseState(option, jobs, library);
+               return (
+                 <PnTile
+@@ -1208,7 +1209,7 @@ export function Details({
+                 <div className="cn-sheet-right">
+                   <p className="cn-section-label">{t("Version")}</p>
+                   <div className="cn-cards cn-choices">
+-                    {game.releases.map((option) => {
++                    {options.map((option) => {
+                       const presence = releaseState(option, jobs, library);
+                       const on = release.id === option.id;
+                       return (
+@@ -1228,7 +1229,7 @@ export function Details({
+                           </small>
+                           {presence && <small className="cn-choice-note">{t(presence.label)}</small>}
+                           {firmwareLabel(option) && (
+-                            <small className={option.firmwareIssue ? "cn-choice-note firmware-note warn" : "cn-choice-note firmware-note"}>{firmwareLabel(option)}</small>
++                            <small className={option.firmwareIssue === "newer-firmware" ? "cn-choice-note firmware-note warn" : "cn-choice-note firmware-note"}>{firmwareLabel(option)}</small>
+                           )}
+                           {on && <Glyph name="check" size={16} stroke={2.4} />}
+                         </button>
+@@ -1498,7 +1499,7 @@ export function Details({
+                     ? t("Choose a source and format for this game.")
+                     : t("Available from your enabled sources.")}
+                 </p>
+-                {game.releases.map((option) => {
++                {options.map((option) => {
+                   const presence = releaseState(option, jobs, library);
+                   return (
+                     <button
+@@ -1526,7 +1527,7 @@ export function Details({
+                           {presence && ` · ${t(presence.label)}`}
+                         </small>
+                         {firmwareLabel(option) && (
+-                          <small className={option.firmwareIssue ? "firmware-note warn" : "firmware-note"}>{firmwareLabel(option)}</small>
++                          <small className={option.firmwareIssue === "newer-firmware" ? "firmware-note warn" : "firmware-note"}>{firmwareLabel(option)}</small>
+                         )}
+                       </span>
+                     </button>
+diff --git a/src/DownloadFormatPreference.tsx b/src/DownloadFormatPreference.tsx
+new file mode 100644
+index 0000000..55d5ff2
+--- /dev/null
++++ b/src/DownloadFormatPreference.tsx
+@@ -0,0 +1,46 @@
++import { useState } from "react";
++import { api } from "./api";
++import { t } from "./i18n";
++
++export function DownloadFormatPreference({ order, refresh }: {
++  order: string[];
++  refresh: () => Promise<unknown>;
++}) {
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState("");
++
++  async function save(next: string[]) {
++    setSaving(true);
++    setError("");
++    try {
++      await api("/settings/downloads", { downloadFormatOrder: next });
++      await refresh();
++    } catch (e) {
++      setError((e as Error).message);
++    } finally {
++      setSaving(false);
++    }
++  }
++
++  function move(index: number, step: number) {
++    const next = [...order];
++    const [format] = next.splice(index, 1);
++    next.splice(index + step, 0, format);
++    void save(next);
++  }
++
++  return <section className="download-retry-settings">
++    <h2>{t("File format preference")}</h2>
++    <ol>
++      {order.map((format, index) => <li key={format} className="download-retry-field">
++        <span>{index + 1}. {t(format)}</span>
++        <div className="download-limit-controls">
++          <button type="button" disabled={saving || index === 0} onClick={() => move(index, -1)}>{t("↑ Move up")}</button>
++          <button type="button" disabled={saving || index + 1 === order.length} onClick={() => move(index, 1)}>{t("↓ Move down")}</button>
++        </div>
++      </li>)}
++    </ol>
++    <button type="button" disabled={saving} onClick={() => void save([])}>{t("Reset format order")}</button>
++    {error && <p className="form-error" role="alert">{error}</p>}
++  </section>;
++}
+diff --git a/src/GetEverything.tsx b/src/GetEverything.tsx
+index b34b4b9..d429006 100644
+--- a/src/GetEverything.tsx
++++ b/src/GetEverything.tsx
+@@ -86,8 +86,8 @@ export function useEverything({
+ }) {
+   const rows = useMemo(
+     () =>
+-      game.addonId ? [] : checklistRows({ release, addons: catalog.addons, library }),
+-    [game.addonId, release, catalog.addons, library],
++      game.addonId ? [] : checklistRows({ release, addons: catalog.addons, library, formatOrder: system?.downloadFormatOrder }),
++    [game.addonId, release, catalog.addons, library, system?.downloadFormatOrder],
+   );
+   const basis = rows.map((r) => `${r.key}:${r.release.id}:${r.installed}`).join("\n");
+   const [ticks, setTicks] = useState<{ basis: string; keys: Set<string> } | null>(null);
+diff --git a/src/bundle.ts b/src/bundle.ts
+index 92e3016..3320424 100644
+--- a/src/bundle.ts
++++ b/src/bundle.ts
+@@ -11,8 +11,8 @@ type Choice = { source: string; format: string } | null;
+ const sameTitle = (a: string, b: string) => !!a && a.toUpperCase() === b.toUpperCase();
+ 
+ // The option a download starts on, as the Download button chooses it.
+-export function pickOption<T extends Release>(releases: T[], last?: Choice): T {
+-  return (last === undefined ? preferredRelease(releases) : preferredRelease(releases, undefined, last)) as T;
++export function pickOption<T extends Release>(releases: T[], last?: Choice, formatOrder?: readonly string[]): T {
++  return preferredRelease(releases, undefined, last, undefined, formatOrder);
+ }
+ 
+ // The add-ons for a game option: those with options for the same title ID
+@@ -50,18 +50,20 @@ export function checklistRows({
+   addons,
+   library,
+   last,
++  formatOrder,
+ }: {
+   release: Release;
+   addons: Game[];
+   library: LibraryGame[];
+   last?: Choice;
++  formatOrder?: readonly string[];
+ }): ChecklistRow[] {
+   if (release.addonId || !release.titleId) return [];
+   const rows: ChecklistRow[] = [
+     { key: "game", kind: "game", release, title: "", installed: !!installedCopy(library, release) },
+   ];
+   for (const { addon, releases } of addonOptions(addons, release))
+-    rows.push({ key: `dlc:${addon.id}`, kind: "dlc", release: pickOption(releases, last), title: addon.title, installed: false });
++    rows.push({ key: `dlc:${addon.id}`, kind: "dlc", release: pickOption(releases, last, formatOrder), title: addon.title, installed: false });
+   return rows;
+ }
+ 
+diff --git a/src/catalog.ts b/src/catalog.ts
+index ca5fa1c..b84a514 100644
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -1,6 +1,5 @@
+ import type { Game, Release } from "./types";
+ import { gamePlatform } from "./platform";
+-import { compatibleFirst } from "./firmware";
+ 
+ // A curated identity joins regions, sources and formats without guessing from titles.
+ export function groupGames(releases: Release[]): Game[] {
+@@ -35,6 +34,5 @@ export function groupGames(releases: Release[]): Game[] {
+     }
+     game.releases.push(release);
+   }
+-  for (const game of games.values()) game.releases = compatibleFirst(game.releases);
+   return [...games.values()];
+ }
+diff --git a/src/downloadChoice.ts b/src/downloadChoice.ts
+index 861ac11..d7cdeda 100644
+--- a/src/downloadChoice.ts
++++ b/src/downloadChoice.ts
+@@ -1,6 +1,4 @@
+-// Which download option a game page starts on: one matching the Browse filters the game was
+-// found with, else the source and format downloaded last time, else one that downloads without
+-// a provider page, then catalogue order.
++// Rank by Browse filters, saved format order, previous source, and direct availability.
+ import type { Release } from "./types";
+ import { filtersOptions, releaseFormat, releaseMatches, type BrowseFilters } from "./browse";
+ 
+@@ -23,14 +21,26 @@ export function rememberChoice(r: Release) {
+   }
+ }
+ // torbox: the sources TorBox can download now, for Source's "TorBox available" choice.
+-export function preferredRelease(releases: Release[], filters?: BrowseFilters, last = lastChoice(), torbox?: ReadonlySet<string>): Release {
++export function rankedReleases<T extends Release>(releases: T[], filters?: BrowseFilters, last = lastChoice(),
++  torbox?: ReadonlySet<string>, formatOrder: readonly string[] = ["FPKG"]): T[] {
+   const filtered = !!filters && filtersOptions(filters);
+-  const rank = (r: Release) => [
+-    filtered && releaseMatches(r, filters!, torbox) ? 0 : 1,
+-    last && r.sourceId === last.source ? (releaseFormat(r) === last.format ? 0 : 1) : 2,
+-    r.browserAvailable ? 1 : 0,
+-  ];
++  const rank = (r: Release) => {
++    const format = releaseFormat(r);
++    const priority = formatOrder.indexOf(format);
++    return [
++      filtered && releaseMatches(r, filters!, torbox) ? 0 : 1,
++      priority < 0 ? formatOrder.length : priority,
++      last && r.sourceId === last.source ? (format === last.format ? 0 : 1) : 2,
++      r.browserAvailable ? 1 : 0,
++    ];
++  };
+   return releases
+-    .map((r, i) => ({ r, i, k: rank(r) }))
+-    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2] || a.i - b.i)[0].r;
++    .map((r) => ({ r, k: rank(r) }))
++    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2] || a.k[3] - b.k[3])
++    .map(({ r }) => r);
++}
++
++export function preferredRelease<T extends Release>(releases: T[], filters?: BrowseFilters, last?: Choice | null,
++  torbox?: ReadonlySet<string>, formatOrder?: readonly string[]): T {
++  return rankedReleases(releases, filters, last, torbox, formatOrder)[0];
+ }
+diff --git a/src/firmware.ts b/src/firmware.ts
+index f458a48..80e1503 100644
+--- a/src/firmware.ts
++++ b/src/firmware.ts
+@@ -1,37 +1,24 @@
+ import type { Release, System } from "./types";
+ import { t } from "./i18n";
+ 
+-type Facts = Pick<Release, "firmwareIssue" | "maxFirmware" | "requiredFirmware" | "mounter">;
++type Facts = Pick<Release, "firmwareIssue" | "requiredFirmware" | "mounter">;
+ 
+ // What a download option needs from the console's firmware, for its row in a list.
+-// Labels only: an option that won't run on this PS5 stays available, listed last.
++// These labels are advisory and independent of eligibility and ordering.
+ export function firmwareLabel(r: Facts) {
+-  if (r.mounter === "kraken" && !r.firmwareIssue) return t("Runs with Kraken Mount");
+-  if (r.firmwareIssue === "ps5-package") return t("Needs firmware {version} or lower", { version: r.maxFirmware || "" });
+   if (r.firmwareIssue === "newer-firmware") return t("Needs firmware {version} or later", { version: r.requiredFirmware || "" });
+-  return [
+-    r.requiredFirmware && t("Firmware {version} or later", { version: r.requiredFirmware }),
+-    r.maxFirmware && t("Firmware {version} or lower", { version: r.maxFirmware }),
+-  ]
+-    .filter(Boolean)
+-    .join(" · ");
++  if (r.mounter === "kraken") return t("Runs with Kraken Mount");
++  return r.requiredFirmware ? t("Firmware {version} or later", { version: r.requiredFirmware }) : "";
+ }
+ 
+ // The sentence for the chosen option when it won't run on this PS5.
+ export function firmwareWarning(r: Facts, system: Pick<System, "firmware"> | null) {
+   const current = system?.firmware || "";
+-  if (r.firmwareIssue === "ps5-package")
+-    return t("This download needs firmware {version} or lower. This PS5 is on {current}.", { version: r.maxFirmware || "", current });
+   if (r.firmwareIssue === "newer-firmware")
+     return t("This download needs firmware {version} or later. This PS5 is on {current}.", { version: r.requiredFirmware || "", current });
+   return "";
+ }
+ 
+-// Options that run on this PS5 first, each group in catalogue order.
+-export function compatibleFirst<T extends Facts>(releases: T[]) {
+-  return [...releases.filter((r) => !r.firmwareIssue), ...releases.filter((r) => r.firmwareIssue)];
+-}
+-
+ export function downloadFirmwareNote(job: Facts & { firmwareSource?: string; consoleFirmware?: string; backport?: boolean; titleId?: string }) {
+   // ShadowMount+ applies a backport only from backports/<TITLE_ID>/, not from inside the game's folder.
+   if (job.backport && job.firmwareIssue === "newer-firmware")
+@@ -43,5 +30,5 @@ export function downloadFirmwareNote(job: Facts & { firmwareSource?: string; con
+   if (warning) return warning;
+   if (job.firmwareSource === "param")
+     return t("Game files declare firmware {version} or later. This does not confirm game compatibility.", { version: job.requiredFirmware || "" });
+-  return job.maxFirmware || job.mounter ? firmwareLabel(job) : "";
++  return job.mounter ? firmwareLabel(job) : "";
+ }
+diff --git a/src/types.ts b/src/types.ts
+index 0d66140..76e9d76 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -57,7 +57,6 @@ export interface Release extends AddonIdentity {
+   directAvailable?: boolean;
+   /* The firmware an option needs, from the console's service; see src/firmware.ts. */
+   requiredFirmware?: string;
+-  maxFirmware?: string;
+   firmwareIssue?: "ps5-package" | "newer-firmware";
+   /* Kraken Mount is running and runs this PS5 package without installing it. */
+   mounter?: "kraken";
+@@ -122,7 +121,6 @@ export interface Job extends AddonIdentity {
+   removingFiles?: boolean;
+   removalError?: string;
+   requiredFirmware?: string;
+-  maxFirmware?: string;
+   firmwareIssue?: "ps5-package" | "newer-firmware";
+   /* Kraken Mount is running and runs this PS5 package without installing it. */
+   mounter?: "kraken";
+@@ -333,7 +331,7 @@ export interface System {
+   consoleValidated: boolean;
+   targetFirmware: string;
+   firmware?: string;
+-  ps5PackageFirmware?: string;
++  downloadFormatOrder?: string[];
+   krakenMount?: boolean;
+   krakenMountVersion?: string;
+   // 1: GET/POST /api/v1/bundles (Get everything). Unset on older services.
+diff --git a/tests/download-format.test.mjs b/tests/download-format.test.mjs
+new file mode 100644
+index 0000000..5e1fa89
+--- /dev/null
++++ b/tests/download-format.test.mjs
+@@ -0,0 +1,53 @@
++import assert from "node:assert/strict";
++import { after, test } from "node:test";
++import { createServer } from "vite";
++
++const vite = await createServer({
++  configFile: false,
++  optimizeDeps: { noDiscovery: true, include: [] },
++  server: { middlewareMode: true, watch: null, hmr: false },
++  appType: "custom",
++});
++after(() => vite.close());
++const { preferredRelease, rankedReleases } = await vite.ssrLoadModule("/src/downloadChoice.ts");
++const { checklistRows } = await vite.ssrLoadModule("/src/bundle.ts");
++const { defaultFilters } = await vite.ssrLoadModule("/src/browse.ts");
++const { firmwareLabel, firmwareWarning, downloadFirmwareNote } = await vite.ssrLoadModule("/src/firmware.ts");
++
++const folder = { id: "folder", titleId: "PPSA00001", platform: "ps5", sourceId: "archive", format: "Game folder", sizeBytes: 1000 };
++const fpkg = { ...folder, id: "fpkg", sourceId: "vikingfile", format: "FPKG", firmwareIssue: "newer-firmware" };
++const lz4 = { ...folder, id: "lz4", contentFormat: "LZ4" };
++
++test("FPKG leads by default and warnings do not change the order", () => {
++  assert.deepEqual(rankedReleases([folder, fpkg], undefined, { source: "archive", format: "Game folder" }), [fpkg, folder]);
++  assert.equal(preferredRelease([folder, lz4], undefined, null), folder);
++});
++
++test("user order uses the displayed format and explicit filters take precedence", () => {
++  const order = ["LZ4", "FPKG", "Game folder"];
++  assert.equal(preferredRelease([folder, fpkg, lz4], undefined, null, undefined, order), lz4);
++  assert.equal(preferredRelease([fpkg, lz4], { ...defaultFilters, source: ["vikingfile"] }, null, undefined, order), fpkg);
++});
++
++test("Get everything preserves the selected game and uses the saved order for matching DLC", () => {
++  const addons = [{ id: "extra", title: "Extra", releases: [
++    { ...fpkg, id: "wrong-title", titleId: "PPSA00002" },
++    { ...fpkg, id: "addon-fpkg" },
++    { ...folder, id: "addon-pkg", format: "PKG" },
++  ] }];
++  const rows = checklistRows({ release: folder, addons, library: [], last: null, formatOrder: ["PKG", "FPKG"] });
++  assert.deepEqual(rows.map(({ release }) => release.id), ["folder", "addon-pkg"]);
++});
++
++test("an older service's package ceiling is ignored, even on 13.60", () => {
++  const legacy = { firmwareIssue: "ps5-package", maxFirmware: "11.60" };
++  for (const firmware of ["11.60", "12.00", "13.60"])
++    assert.equal(firmwareWarning(legacy, { firmware }), "");
++  assert.equal(firmwareLabel(legacy), "");
++});
++
++test("a declared requirement and extracted backport guidance remain visible", () => {
++  const release = { ...fpkg, requiredFirmware: "13.60" };
++  assert.match(firmwareWarning(release, { firmware: "12.00" }), /13\.60.*12\.00/);
++  assert.match(downloadFirmwareNote({ ...release, backport: true, consoleFirmware: "12.00" }), /backport/i);
++});
+diff --git a/tests/download-policy.test.c b/tests/download-policy.test.c
+new file mode 100644
+index 0000000..a79d99c
+--- /dev/null
++++ b/tests/download-policy.test.c
+@@ -0,0 +1,68 @@
++/* Offline checks for the shared setting and the firmware advice sent to both clients. */
++#include "orbit.h"
++#include "firmware.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++
++bool kraken_active(void) { return false; }
++
++const char *json_text(const cJSON *object, const char *key) {
++    const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, key);
++    return cJSON_IsString(value) ? value->valuestring : "";
++}
++
++static void check_order(void) {
++    DownloadPolicy policy, reloaded;
++    cJSON *old = cJSON_Parse("{\"downloadRetryDelay\":22}");
++    cJSON *change = cJSON_Parse("{\"downloadFormatOrder\":["
++        "\"LZ4\",\"FPKG\",\"PKG\",\"ZSTD\",\"Game folder\",\"FFPFSC\",\"exFAT\"]}");
++    cJSON *invalid = cJSON_Parse("{\"downloadRetryDelay\":17,\"downloadFormatOrder\":["
++        "\"LZ4\",\"FPKG\",\"FPKG\",\"ZSTD\",\"Game folder\",\"FFPFSC\",\"exFAT\"]}");
++    cJSON *reset = cJSON_Parse("{\"downloadFormatOrder\":[]}");
++    cJSON *saved = cJSON_CreateObject();
++    assert(old && change && invalid && reset && saved);
++
++    download_policy_load(old, &policy);
++    assert(policy.delay == 22 && policy.format_order[0] == DOWNLOAD_FORMAT_FPKG);
++    assert(download_policy_patch(change, &policy) && policy.format_order[0] == DOWNLOAD_FORMAT_LZ4);
++    download_policy_json(saved, &policy);
++    download_policy_load(saved, &reloaded);
++    assert(reloaded.delay == 22);
++    assert(!memcmp(policy.format_order, reloaded.format_order, sizeof policy.format_order));
++
++    assert(!download_policy_patch(invalid, &policy) && policy.delay == 22);
++    assert(!memcmp(policy.format_order, reloaded.format_order, sizeof policy.format_order));
++    download_policy_load(invalid, &reloaded);
++    assert(reloaded.delay == 17 && reloaded.format_order[0] == DOWNLOAD_FORMAT_FPKG);
++    assert(download_policy_patch(reset, &policy));
++    assert(policy.delay == 22 && policy.format_order[0] == DOWNLOAD_FORMAT_FPKG);
++
++    cJSON_Delete(old);
++    cJSON_Delete(change);
++    cJSON_Delete(invalid);
++    cJSON_Delete(reset);
++    cJSON_Delete(saved);
++}
++
++static void check_firmware(void) {
++    const uint32_t versions[] = {0x11600000, 0x12000000, 0x13600000};
++    for (unsigned i = 0; i < sizeof versions / sizeof *versions; ++i) {
++        cJSON *release = cJSON_Parse("{\"platform\":\"ps5\",\"format\":\"FPKG\",\"filename\":\"demo.pkg\"}");
++        firmware_describe(release, versions[i]);
++        assert(!cJSON_HasObjectItem(release, "maxFirmware"));
++        assert(!cJSON_HasObjectItem(release, "firmwareIssue"));
++        cJSON_Delete(release);
++    }
++    cJSON *release = cJSON_Parse("{\"platform\":\"ps5\",\"format\":\"FPKG\",\"filename\":\"demo [13.xx].pkg\"}");
++    firmware_describe(release, 0x12000000);
++    assert(!strcmp(json_text(release, "requiredFirmware"), "13.xx"));
++    assert(!strcmp(json_text(release, "firmwareIssue"), "newer-firmware"));
++    cJSON_Delete(release);
++}
++
++int main(void) {
++    check_order();
++    check_firmware();
++    puts("Backend firmware and saved format order checks passed.");
++}

@@ -36,7 +36,13 @@ def run_service(state, storage, default_url):
         port = socket_for_port.getsockname()[1]
     process = subprocess.Popen(
         ["build/orbit-test", "--state", str(state), "--storage", str(storage), "--port", str(port)],
-        env={**os.environ, "ORBIT_TEST_CATALOG_URL": default_url},
+        env={
+            **os.environ,
+            "ORBIT_TEST_CATALOG_URL": default_url,
+            "ORBIT_TEST_URL": default_url.rsplit("/", 1)[0] + "/item.bin",
+            "ORBIT_TEST_SIZE": "1",
+        },
+        stdout=subprocess.DEVNULL,
     )
 
     def api(path, *, token=None, body=None):
@@ -67,7 +73,8 @@ def smoke():
     newer = json.loads(unseal(bundled))
     revision = newer["revision"] + 1
     newer["revision"] = revision
-    fixtures = {"/default.enc": bundled, "/newer.enc": seal(encode(newer)), "/invalid.enc": b"invalid"}
+    fixtures = {"/default.enc": bundled, "/newer.enc": seal(encode(newer)),
+                "/invalid.enc": b"invalid", "/item.bin": b"x"}
 
     class CatalogueHandler(BaseHTTPRequestHandler):
         def do_GET(self):

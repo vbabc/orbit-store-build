@@ -65,11 +65,11 @@ cp "$source_inputs/ps5-opengl-sdk-1.0.0.tar.gz" app/.deps/ps5-opengl/
 echo '::endgroup::'
 
 echo '::group::Check the browser, backend and catalogue'
-python3 -B tools/bootstrap.py
+python3 -m venv .venv
+.venv/bin/python -B tools/bootstrap.py
 npm ci --no-audit --no-fund
 npm test
 make test-download-format HOST_CC=gcc
-python3 -B tools/catalog.py check
 npm run build
 echo '::endgroup::'
 

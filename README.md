@@ -4,7 +4,7 @@ This independent build applies the Phase 1–2 changes to the checksum-pinned [O
 
 The [Build Orbit Store workflow](.github/workflows/build.yml) runs on pushes to `main` and supports manual runs from the Actions tab. It tests the browser, native app, backend download policy and bundled catalogue, builds both PS5 binaries, and verifies the contents of the TV package.
 
-The build applies the reviewed [catalogue overlay](catalogue/refresh.json) on top of Orbit's bundled revision 107. The overlay records the source snapshots and provider metadata for new file options. It uses Orbit's original catalogue compiler and format. The configurable catalogue build identifies itself as service 1.9.9 and TV app 1.13.9 so it can take precedence over the previous bundled service.
+The build applies the reviewed [catalogue overlay](catalogue/refresh.json) on top of Orbit's bundled revision 107. The overlay records the source snapshots and provider metadata for new file options. It uses Orbit's original catalogue compiler and format. The current build identifies itself as service 1.9.10 and TV app 1.13.10 so it can take precedence over the previous bundled service.
 
 ## Generate a catalogue feed
 
@@ -17,5 +17,7 @@ bash ci/make-catalogue.sh ../orbit-store-1.9.7-source-bundle.zip catalogue/refre
 Use the reviewed overlay containing your catalogue changes. Choose a revision higher than the latest one the PS5 has loaded when publishing changed content. Upload the validated file to a direct HTTPS URL. In the paired browser, choose **App settings → Game catalogue**, paste the URL and select **Save catalogue URL**. This updates the PS5 service shared by the browser and TV app. Future revisions can be published at the same URL and picked up with **Refresh catalogue** or the regular check.
 
 If you publish the feed from this GitHub repository, use the `feeds/` directory. A push containing only feed files skips the application build.
+
+For a private feed, you can enter an optional local IPv4 address alongside the catalogue URL. Orbit uses that address for the connection and checks HTTPS against the hostname in the URL. Refresh is available as soon as the current request finishes, subject to any retry delay returned by the feed server.
 
 A successful run attaches one public build artifact with the PS5 service ELF, TV app FFPKG, unpackable app ZIP, catalogue feed, checksums, package verification report, and corresponding source bundle. The source bundle contains the patched application source and the pinned dependency sources and notices. These are independent CI builds for evaluation. Consult the bundled `THIRD-PARTY-NOTICES.md` and upstream [build notes](https://github.com/saawant12/orbit-store-ps5/releases/tag/v1.9.7) before redistributing them.

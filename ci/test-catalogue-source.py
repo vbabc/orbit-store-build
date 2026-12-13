@@ -78,6 +78,17 @@ def smoke():
 
     class CatalogueHandler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/retry.enc":
+                self.send_response(429)
+                self.send_header("Retry-After", "120")
+                self.end_headers()
+                return
+            if self.path == "/partial.enc":
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b"partial")
+                return
             if self.path not in fixtures:
                 self.send_error(404)
                 return
@@ -104,31 +115,55 @@ def smoke():
                 def status():
                     return api(path, token=token)[1]
 
-                def update(url, authorized=True):
-                    return api(path, token=token if authorized else None, body={"action": "set-source", "url": url})[0]
+                def update(url, authorized=True, ip=None):
+                    body = {"action": "set-source", "url": url}
+                    if ip is not None:
+                        body["sourceIp"] = ip
+                    return api(path, token=token if authorized else None, body=body)[0]
+
+                def refresh():
+                    return api(path, token=token, body={"action": "refresh"})[0]
 
                 wait_for(status, lambda value: value["checkedAt"] and not value["busy"])
                 assert "sourceUrl" not in api(path)[1]
+                assert "sourceIp" not in api(path)[1]
                 assert update(custom, authorized=False) == 401
                 assert update("file:///tmp/catalogue-v8.enc") == 400
+                assert update(custom, ip="203.0.113.2") == 400
+                assert update("", ip="127.0.0.1") == 400
                 assert update(custom) == 202
                 wait_for(status, lambda value: value["revision"] == revision and not value["busy"])
                 assert update(invalid) == 202
                 rejected = wait_for(status, lambda value: value["error"] and not value["busy"])
                 assert rejected["revision"] == revision
-                assert update(custom) == 202
-                wait_for(status, lambda value: value["sourceUrl"] == custom and not value["busy"])
+                assert rejected["checkAfter"] == 0
+                assert refresh() == 202
+                wait_for(status, lambda value: not value["busy"])
+                assert update(origin + "/partial.enc") == 202
+                partial = wait_for(status, lambda value: "curl 18" in value["error"] and not value["busy"])
+                assert partial["revision"] == revision and partial["checkAfter"] == 0
+                assert update(origin + "/retry.enc") == 202
+                wait_for(status, lambda value: value["checkAfter"] > time.time() and not value["busy"])
+                assert refresh() == 429
+                assert update(custom, ip="127.0.0.2") == 202
+                wrong_ip = wait_for(status, lambda value: "curl 7" in value["error"] and not value["busy"])
+                assert wrong_ip["sourceIp"] == "127.0.0.2" and wrong_ip["revision"] == revision
+                assert update(custom, ip="127.0.0.1") == 202
+                current = wait_for(status, lambda value: value["sourceUrl"] == custom and not value["busy"])
+                assert current["checkAfter"] == 0 and current["sourceIp"] == "127.0.0.1" and not current["error"]
+                assert refresh() == 202
+                wait_for(status, lambda value: not value["busy"])
 
             with run_service(state, storage, default) as api:
                 saved = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("checkedAt") and not value["busy"])
-                assert saved["sourceUrl"] == custom and saved["revision"] == revision
+                assert saved["sourceUrl"] == custom and saved["sourceIp"] == "127.0.0.1" and saved["revision"] == revision
                 assert api(path, token=token, body={"action": "set-source", "url": ""})[0] == 202
                 reset = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("sourceUrl") == "" and not value["busy"])
-                assert reset["revision"] == revision
+                assert reset["revision"] == revision and reset["sourceIp"] == ""
         finally:
             server.shutdown()
             thread.join()
-    print("Catalogue URL authentication, refresh, persistence, invalid feed and reset passed.")
+    print("Catalogue URL authentication, refresh, IP override, persistence, transport errors, retry handling and reset passed.")
 
 
 if __name__ == "__main__":

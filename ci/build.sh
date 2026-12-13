@@ -18,6 +18,7 @@ source_patch="$root/patches/configurable-catalogue.patch"
 personal_catalogue_patch="$root/patches/personal-catalogue.patch"
 version_patch="$root/patches/catalogue-build-version.patch"
 services_patch="$root/patches/services.patch"
+installer_patch="$root/patches/installer.patch"
 catalogue_overlay="$root/catalogue/refresh.json"
 
 fetch() {
@@ -41,7 +42,7 @@ bash "$root/ci/prepare-source.sh"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" "$installer_patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -58,6 +59,8 @@ manifest["buildVersionPatchSha256"] = hashlib.sha256(Path(sys.argv[6]).read_byte
 manifest["catalogueSourcePatchSha256"] = hashlib.sha256(Path(sys.argv[7]).read_bytes()).hexdigest()
 manifest["personalCataloguePatchSha256"] = hashlib.sha256(Path(sys.argv[8]).read_bytes()).hexdigest()
 manifest["servicesPatchSha256"] = hashlib.sha256(Path(sys.argv[9]).read_bytes()).hexdigest()
+manifest["installerPatchSha256"] = hashlib.sha256(Path(sys.argv[10]).read_bytes()).hexdigest()
+manifest["installerTransportSource"] = "PS5UPLOAD-NOTICE.md"
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]
 content_version = json.loads(Path("app/sce_sys/param.json").read_text())["contentVersion"]
@@ -85,6 +88,9 @@ python3 -m venv .venv
 npm ci --no-audit --no-fund
 npm test
 make test-download-format HOST_CC=gcc
+gcc -std=c11 -D_FILE_OFFSET_BITS=64 -O2 -Wall -Wextra -Werror -Ibackend backend/{loopback,listen_guard,http_range}.c tests/installer_loopback_selftest.c -pthread -o "$work/reader-test"
+timeout 30 "$work/reader-test"
+python3 -B "$root/ci/test-reader.py"
 npm run build
 echo '::endgroup::'
 
@@ -93,7 +99,7 @@ docker build -f tools/Dockerfile.sdk -t orbit-sdk:0.43 .
 docker build -t orbit-build:0.1 .
 docker run --rm -v "$PWD:/work" orbit-build:0.1 -j3 payload
 docker run --rm --network none -v "$PWD:/work" -v "$root/ci:/ci:ro" --entrypoint bash orbit-build:0.1 \
-  -c 'make -j3 build/orbit-test && PYTHONPATH=tools python3 -B /ci/test-catalogue-source.py'
+  -c 'set -e; make -j3 build/orbit-test; export PYTHONPATH=tools; python3 -B /ci/test-catalogue-source.py; python3 -B /ci/test-installation.py'
 echo '::endgroup::'
 
 echo '::group::Test the native app'

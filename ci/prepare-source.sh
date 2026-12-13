@@ -10,3 +10,6 @@ installer=$(sha256sum backend/packages.c backend/package_platform.c)
 git apply --check "$patches/services.patch"
 git apply "$patches/services.patch"
 printf '%s\n' "$installer" | sha256sum --check
+# The installer is intentionally a separate patch after the 1.9.12 guard.
+git apply --check "$patches/installer.patch"
+git apply "$patches/installer.patch"

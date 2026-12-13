@@ -33,6 +33,12 @@ jobs:
           path: ~/.cache/orbit-build-inputs
           key: orbit-inputs-${{ runner.os }}-${{ hashFiles('ci/build.sh') }}
           restore-keys: orbit-inputs-${{ runner.os }}-
+      - name: Restore browser package downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.npm/_cacache
+          key: orbit-npm-node22-${{ runner.os }}-${{ hashFiles('patches/*version*.patch', 'patches/services.patch') }}
+          restore-keys: orbit-npm-node22-${{ runner.os }}-
 
       - name: Test, build and verify Orbit
         run: bash ci/build.sh "$RUNNER_TEMP/orbit-build"

@@ -1,0 +1,1033 @@
+diff --git a/app/sce_sys/param.json b/app/sce_sys/param.json
+--- a/app/sce_sys/param.json
++++ b/app/sce_sys/param.json
+@@ -15,7 +15,7 @@
+   "conceptId": "99177",
+   "contentBadgeType": 1,
+   "contentId": "UP9000-PPSA99177_00-ORBITSTORETV0001",
+-  "contentVersion": "01.013.011",
++  "contentVersion": "01.013.012",
+   "downloadDataSize": 256,
+   "gameIntent": {
+     "permittedIntents": [
+diff --git a/app/src/orbit/game_page.cpp b/app/src/orbit/game_page.cpp
+--- a/app/src/orbit/game_page.cpp
++++ b/app/src/orbit/game_page.cpp
+@@ -1324,6 +1324,7 @@
+         facts.emplace_back(tr("Format"), format_label(release));
+         facts.emplace_back(tr("Title ID"), release.title_id);
+         facts.emplace_back(tr("Source"), release.provider);
++        if (!release.catalogue_origin.empty()) facts.emplace_back("Catalogue", release.catalogue_origin);
+         if (!release.region.empty()) facts.emplace_back(tr("Region"), release.region);
+         if (!release.version.empty()) facts.emplace_back(tr("Version"), release.version);
+         facts.emplace_back(release.compression.empty() ? tr("Download size") : tr("Compressed size"), format_bytes(release.size_bytes));
+@@ -1839,7 +1840,7 @@
+         const int index = order[i];
+         const Release &r = game->releases[static_cast<std::size_t>(index)];
+         cn::Card card;
+-        card.kicker = r.provider;
++        card.kicker = r.provider + (r.catalogue_origin.empty() ? "" : " · " + r.catalogue_origin);
+         card.title = format_label(r);
+         card.sub = format_bytes(r.size_bytes) + (r.version.empty() ? "" : " \xC2\xB7 v" + r.version) + (r.region.empty() ? "" : " \xC2\xB7 " + r.region);
+         const auto presence = release_state(r, state.jobs, state.library_games());
+@@ -1949,6 +1950,7 @@
+         facts.emplace_back(tr("Format"), format_label(release));
+         facts.emplace_back(tr("Title ID"), release.title_id);
+         facts.emplace_back(tr("Source"), release.provider);
++        if (!release.catalogue_origin.empty()) facts.emplace_back("Catalogue", release.catalogue_origin);
+         if (!release.region.empty()) facts.emplace_back(tr("Region"), release.region);
+         if (!release.version.empty()) facts.emplace_back(tr("Version"), release.version);
+         facts.emplace_back(release.compression.empty() ? tr("Download size") : tr("Compressed size"), format_bytes(release.size_bytes));
+@@ -2250,7 +2252,7 @@
+                     return;
+                 const Release &r = game->releases[static_cast<std::size_t>(at)];
+                 tile.key = "ver:" + std::to_string(at);
+-                tile.kicker = r.provider;
++                tile.kicker = r.provider + (r.catalogue_origin.empty() ? "" : " · " + r.catalogue_origin);
+                 tile.label = format_label(r) + " \xC2\xB7 " + format_bytes(r.size_bytes);
+                 std::string sub = r.version.empty() ? std::string() : "v" + r.version;
+                 if (!r.region.empty())
+@@ -2393,6 +2395,7 @@
+         facts.emplace_back(tr("Format"), format_label(release));
+         facts.emplace_back(tr("Title ID"), release.title_id);
+         facts.emplace_back(tr("Source"), release.provider);
++        if (!release.catalogue_origin.empty()) facts.emplace_back("Catalogue", release.catalogue_origin);
+         if (!release.region.empty())
+             facts.emplace_back(tr("Region"), release.region);
+         if (!release.version.empty())
+diff --git a/app/src/orbit/model.cpp b/app/src/orbit/model.cpp
+--- a/app/src/orbit/model.cpp
++++ b/app/src/orbit/model.cpp
+@@ -457,6 +457,7 @@
+         release.tagline = item.text("tagline");
+         release.description = item.text("description");
+         release.provider = item.text("provider");
++        release.catalogue_origin = item.text("catalogueOrigin");
+         release.source_id = item.text("sourceId");
+         release.format = item.text("format");
+         release.content_format = item.text("contentFormat") == "LZ4" ? "LZ4" : "";
+@@ -909,6 +910,18 @@
+     status.busy = value.flag("busy");
+     status.cached = value.flag("cached");
+     status.active_catalogue = value.text("activeCatalogue");
++    const auto generation = value["generation"].as_int();
++    const auto version = value.text("serviceVersion");
++    if (!version.empty()) {
++        status.service_summary = "Orbit " + version;
++        if (generation > 0)
++            status.service_summary += " · Home #" + std::to_string(generation);
++        if (value.flag("mirror")) status.service_summary += " · Local artwork";
++        if (value.flag("fallback")) status.service_summary += " · Upstream fallback";
++        if (value.text("lastResult") == "offline") status.service_summary += " · Offline";
++        const auto hash = value.text("sha256");
++        if (!hash.empty()) status.service_summary += " · " + hash.substr(0, 12);
++    }
+     status.revision = value["revision"].as_int();
+     status.game_count = static_cast<int>(value["gameCount"].as_int());
+     status.checked_at = value.number("checkedAt");
+diff --git a/app/src/orbit/model.hpp b/app/src/orbit/model.hpp
+--- a/app/src/orbit/model.hpp
++++ b/app/src/orbit/model.hpp
+@@ -126,6 +126,7 @@
+     std::string tagline;
+     std::string description;
+     std::string provider;
++    std::string catalogue_origin;
+     std::string source_id;
+     std::string format;
+     std::string content_format; // LZ4 display subtype; does not replace the v8 identity.
+@@ -516,6 +517,7 @@
+     double checked_at = 0.0; // Unix seconds
+     double check_after = 0.0;
+     std::string active_catalogue;
++    std::string service_summary;
+     std::string error;
+ };
+ 
+diff --git a/app/src/orbit/settings.cpp b/app/src/orbit/settings.cpp
+--- a/app/src/orbit/settings.cpp
++++ b/app/src/orbit/settings.cpp
+@@ -972,8 +972,11 @@
+         if (!catalogue.active_catalogue.empty())
+             pane.fine(tr(catalogue.active_catalogue == "downloaded" ? "Downloaded feed" :
+                          catalogue.active_catalogue == "saved" ? "Saved feed loaded at startup" : "Bundled with Orbit"));
+-    }
+-    pane.fine(tr("To set the feed URL or edit custom entries, open App settings in the paired browser."));
++        if (!catalogue.service_summary.empty()) {
++            pane.fine(catalogue.service_summary);
++        }
++    }
++    pane.fine("Manage services, artwork and custom entries in the paired browser under App settings.");
+     const int wait = seconds_until(catalogue.check_after);
+     std::string label = tr("Refresh catalogue");
+     if (sending || catalogue.busy)
+diff --git a/backend/announcements.c b/backend/announcements.c
+--- a/backend/announcements.c
++++ b/backend/announcements.c
+@@ -204,7 +204,7 @@
+         }
+     }
+     time_t now = time(NULL);
+-    if (!refreshing && (!checked || now < checked || now - checked >= REFRESH)) {
++    if (service_enabled(SERVICE_NEWS) && !refreshing && (!checked || now < checked || now - checked >= REFRESH)) {
+         /* A completed worker no longer takes the lock. Reap it before reuse. */
+         if (worker_started) pthread_join(worker, NULL);
+         worker_started = false;
+diff --git a/backend/api.c b/backend/api.c
+--- a/backend/api.c
++++ b/backend/api.c
+@@ -1170,6 +1170,7 @@
+             const cJSON *source_ip = cJSON_GetObjectItemCaseSensitive(input, "sourceIp");
+             int code = 400;
+             if (!strcmp(action, "refresh")) code = catalog_refresh(e, sizeof e);
++            else if (!strcmp(action, "services")) code = services_configure(input, e, sizeof e);
+             else if (!strcmp(action, "set-source") && cJSON_IsString(source) &&
+                      (!source_ip || cJSON_IsString(source_ip)))
+                 code = catalog_set_source(source->valuestring, source_ip ? source_ip->valuestring : NULL,
+diff --git a/backend/art.c b/backend/art.c
+--- a/backend/art.c
++++ b/backend/art.c
+@@ -17,7 +17,7 @@
+ #define ART_QUEUE 64
+ #define ART_MAX_BYTES (12 * 1024 * 1024)
+ #define ART_BUDGET (32 * 1024 * 1024)
+-#define ART_RETRY_FAILED 120 /* Seconds before a failed image is fetched again. */
++#define ART_RETRY_FAILED 30
+ #define ART_KEY 80
+ 
+ typedef enum { ART_EMPTY, ART_PENDING, ART_READY, ART_FAILED } ArtState;
+@@ -26,6 +26,8 @@
+     char urls[2][2300];
+     size_t count;
+     bool browser;
++    bool thumbnail;
++    char mirror[2300], ip[16];
+     ArtState state;
+     unsigned char *data;
+     size_t size;
+@@ -233,11 +235,12 @@
+ 
+ /* Fetches one URL. In test builds ORBIT_TEST_ART_ORIGIN replaces the scheme
+  * and host with a loopback fixture, keeping the path. */
+-static bool fetch(const char *source, Buffer *buf, const char **mime, bool browser) {
++static bool fetch(const char *source, Buffer *buf, const char **mime, bool browser, const char *ip) {
+     char url[2300];
+     const char *protocols = "https";
+     copy_text(url, sizeof url, source);
+ #ifdef ORBIT_TEST
++    if (!strncmp(source, "http://127.0.0.1:", 17)) protocols = "http";
+     const char *origin = getenv("ORBIT_TEST_ART_ORIGIN");
+     if (origin && *origin) {
+         char sized[2300];
+@@ -257,21 +260,33 @@
+     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, protocols);
+     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, protocols);
+-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
++    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+     curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)ART_MAX_BYTES);
+-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
+-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 25L);
++    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, ip ? 2L : 4L);
++    curl_easy_setopt(curl, CURLOPT_TIMEOUT, ip ? 5L : 10L);
+     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+     curl_easy_setopt(curl, CURLOPT_USERAGENT, "Orbit-Store/" ORBIT_VERSION);
+     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, collect);
+     curl_easy_setopt(curl, CURLOPT_WRITEDATA, buf);
+     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, stopping);
+     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
++    struct curl_slist *route = NULL;
++    if (ip && *ip) {
++        char target[20];
++        snprintf(target, sizeof target, "::%s:", ip);
++        route = curl_slist_append(NULL, target);
++        if (!route || curl_easy_setopt(curl, CURLOPT_CONNECT_TO, route) != CURLE_OK ||
++            curl_easy_setopt(curl, CURLOPT_NOPROXY, "*") != CURLE_OK) {
++            curl_easy_cleanup(curl);
++            curl_slist_free_all(route);
++            return false;
++        }
++    }
+     CURLcode code = curl_easy_perform(curl);
+     long status = 0;
+     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+     curl_easy_cleanup(curl);
++    curl_slist_free_all(route);
+     *mime = code == CURLE_OK && status == 200 ? sniff(buf->data, buf->size, browser) : NULL;
+     return *mime != NULL;
+ }
+@@ -313,10 +328,18 @@
+         memmove(art.queue[0], art.queue[1], (art.queued - 1) * ART_KEY);
+         art.queued--;
+         ArtEntry *pending = find(key);
+-        char urls[2][2300];
++        char urls[3][2300], ip[16] = {0};
+         size_t count = pending ? pending->count : 0;
+         bool browser = pending && pending->browser;
+-        if (pending) memcpy(urls, pending->urls, sizeof urls);
++        bool mirrored = pending && *pending->mirror;
++        if (pending) {
++            memcpy(urls + mirrored, pending->urls, sizeof pending->urls);
++            if (mirrored) {
++                count++;
++                copy_text(urls[0], sizeof urls[0], pending->mirror);
++                copy_text(ip, sizeof ip, pending->ip);
++            }
++        }
+         pthread_mutex_unlock(&art.mutex);
+ 
+         Buffer buf = {0};
+@@ -332,7 +355,10 @@
+         for (size_t i = 0; i < count && !mime; i++) {
+             free(buf.data);
+             buf = (Buffer){0};
+-            if (fetch(urls[i], &buf, &mime, browser)) art_disk_save(urls[i], buf.data, buf.size);
++            bool local = mirrored && i == 0;
++            if (!local && !service_enabled(SERVICE_ART)) break;
++            if (fetch(urls[i], &buf, &mime, browser, local ? ip : NULL))
++                art_disk_save(urls[i], buf.data, buf.size);
+         }
+ 
+         pthread_mutex_lock(&art.mutex);
+@@ -359,12 +385,19 @@
+     return NULL;
+ }
+ 
+-static int request_art(char urls[2][2300], size_t count, bool browser, unsigned char **data,
++static int request_art(char urls[2][2300], size_t count, bool browser, const char *original,
++                       const char *kind, unsigned char **data,
+                        size_t *size, char *mime, size_t mime_cap) {
+     *data = NULL;
+     *size = 0;
+-    char identity[4610], key[ART_KEY];
+-    snprintf(identity, sizeof identity, "%s\n%s\n%s", browser ? "browser" : "native", urls[0], count > 1 ? urls[1] : "");
++    char identity[7000], key[ART_KEY], root[2048], ip[16], mirror[2300] = {0};
++    if (service_mirror(root, ip)) {
++        char hash[65];
++        art_disk_key(original, hash);
++        if (*hash) snprintf(mirror, sizeof mirror, "%s/%s/%s.jpg", root, kind, hash);
++    }
++    snprintf(identity, sizeof identity, "%d:%d:%s:%s\n%s\n%s", browser, service_enabled(SERVICE_ART),
++             ip, mirror, urls[0], count > 1 ? urls[1] : "");
+     art_disk_key(identity, key);
+     if (!key[0]) return 503;
+     time_t now = time(NULL);
+@@ -411,7 +444,20 @@
+             e->browser = browser;
+             e->state = ART_PENDING;
+             e->used = now;
+-            copy_text(art.queue[art.queued++], ART_KEY, key);
++            copy_text(e->mirror, sizeof e->mirror, mirror);
++            copy_text(e->ip, sizeof e->ip, ip);
++            e->thumbnail = !strcmp(kind, "thumbnail");
++            size_t pos = art.queued;
++            if (e->thumbnail) {
++                while (pos) {
++                    ArtEntry *prior = find(art.queue[pos - 1]);
++                    if (prior && prior->thumbnail) break;
++                    memcpy(art.queue[pos], art.queue[pos - 1], ART_KEY);
++                    pos--;
++                }
++            }
++            copy_text(art.queue[pos], ART_KEY, key);
++            art.queued++;
+             pthread_cond_signal(&art.changed);
+         }
+     }
+@@ -430,7 +476,7 @@
+     size_t count = urls_for(game_id, strcmp(kind, "cover") != 0, source);
+     if (!count) return 404;
+     for (size_t i = 0; i < count; i++) sized_url(source[i], kind, urls[i], sizeof urls[i]);
+-    return request_art(urls, count, false, data, size, mime, mime_cap);
++    return request_art(urls, count, false, source[0], kind, data, size, mime, mime_cap);
+ }
+ /* Browser variants may prefer the publisher banner. Accept only exact artwork
+  * URLs already supplied by our catalogue; this is never an arbitrary proxy. */
+@@ -452,7 +498,7 @@
+         if (!known[i] || strncmp(input[i], "https://", 8) || strlen(input[i]) >= 2048) return 404;
+         sized_url(input[i], kind, urls[i], sizeof urls[i]);
+     }
+-    return request_art(urls, count, true, data, size, mime, mime_cap);
++    return request_art(urls, count, true, source, kind, data, size, mime, mime_cap);
+ }
+ 
+ int art_start(void) {
+diff --git a/backend/catalog.c b/backend/catalog.c
+--- a/backend/catalog.c
++++ b/backend/catalog.c
+@@ -13,6 +13,8 @@
+ #include <fcntl.h>
+ #include <math.h>
+ #include <openssl/crypto.h>
++#include <openssl/evp.h>
++#include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -46,7 +48,35 @@
+     char active_url[sizeof ((Release *)0)->url];
+     char source[sizeof ((Release *)0)->url];
+     char source_ip[INET_ADDRSTRLEN];
++    char artwork[2048], artwork_ip[16], digest[65];
++    int generation;
++    bool fallback;
+ } refresh = {.changed = PTHREAD_COND_INITIALIZER}; /* Protected by orbit.mutex. */
++
++static const char *const service_keys[SERVICE_COUNT] = {
++    "catalogue", "artwork", "announcements", "support", "updates"
++};
++static atomic_uint service_flags;
++
++bool service_enabled(OrbitService service) {
++    return (atomic_load(&service_flags) & (1u << service)) != 0;
++}
++
++bool service_mirror(char root[2048], char ip[16]) {
++    pthread_mutex_lock(&orbit.mutex);
++    copy_text(root, 2048, refresh.artwork);
++    copy_text(ip, 16, refresh.artwork_ip);
++    pthread_mutex_unlock(&orbit.mutex);
++    return *root != 0;
++}
++
++static bool digest_hex(const void *data, size_t length, char out[65]) {
++    unsigned char hash[32];
++    unsigned int size = 0;
++    if (EVP_Digest(data, length, hash, &size, EVP_sha256(), NULL) != 1 || size != 32) return false;
++    for (size_t i = 0; i < size; i++) snprintf(out + i * 2, 3, "%02x", hash[i]);
++    return true;
++}
+ 
+ /* Feed generations have different compatible rows at the same global revision.
+  * Missing metadata is allowed only for caches written by older applications. */
+@@ -306,6 +336,18 @@
+     if (r->addon_id[0]) snprintf(out, cap, "%s · %s · DLC", r->base_title, r->title);
+     else copy_text(out, cap, r->title);
+ }
++typedef char ReleaseId[sizeof ((Release *)0)->id];
++static ReleaseId bundled_ids[ORBIT_MAX_RELEASES];
++static size_t bundled_count;
++
++static int compare_ids(const void *a, const void *b) {
++    return strcmp(a, b);
++}
++const char *catalog_origin(const char *id) {
++    if (!bsearch(id, bundled_ids, bundled_count, sizeof(ReleaseId), compare_ids)) return "Unknown";
++    return !strncmp(id, "gfs-", 4) ? "GFS" : "Orbit";
++}
++
+ static Release *parse_entries(cJSON *entries, size_t *count) {
+     if (!cJSON_IsArray(entries) || cJSON_GetArraySize(entries) < 1 ||
+         cJSON_GetArraySize(entries) > ORBIT_MAX_RELEASES)
+@@ -353,7 +395,8 @@
+                 if (!n || n > 32 || strspn(tag->valuestring, "abcdefghijklmnopqrstuvwxyz0123456789-") != n) goto invalid;
+             }
+         }
+-        char provider[128], layout[16];
++        char provider[128], layout[16], origin[80];
++        if (!text_field(entry, "catalogueOrigin", origin, sizeof origin, false)) goto invalid;
+         if (!text_field(entry, "provider", provider, sizeof provider, true) ||
+             !text_field(entry, "artworkLayout", layout, sizeof layout, true) ||
+             (strcmp(layout, "wide") && strcmp(layout, "ambient")))
+@@ -442,6 +485,10 @@
+     orbit.catalog = entries;
+     orbit.addons = addons;
+     orbit.catalog_revision = catalog_revision;
++    for (size_t i = 0; i < count && i < ORBIT_MAX_RELEASES; i++)
++        if (*releases[i].game_id) copy_text(bundled_ids[bundled_count++], sizeof(ReleaseId), releases[i].id);
++    qsort(bundled_ids, bundled_count, sizeof(ReleaseId), compare_ids);
++    digest_hex(catalog_data, sizeof catalog_data, refresh.digest);
+     refresh.feed_version = version;
+     orbit.release_count = count;
+     memcpy(orbit.releases, releases, count * sizeof *releases);
+@@ -643,7 +690,7 @@
+     diagnostics_stage("custom-catalogue", code == 200 ? "ok" : "error", code);
+     return code;
+ }
+-static int apply(const char *data, size_t length, bool cache, const char *url, char *error, size_t cap) {
++static int apply(const char *data, size_t length, bool cache, const char *url, int expected, char *error, size_t cap) {
+     unsigned char *plain = NULL, *migrated = NULL;
+     size_t plain_length = 0, migrated_length = 0;
+     bool legacy = false;
+@@ -682,7 +729,7 @@
+     if (!cJSON_IsObject(feed) || end != (char *)plain + plain_length || !cJSON_IsNumber(schema) || schema->valuedouble != 1 ||
+         !cJSON_IsNumber(rev) || !isfinite(rev->valuedouble) || rev->valuedouble < 1 ||
+         rev->valuedouble > 2147483647 || floor(rev->valuedouble) != rev->valuedouble ||
+-        reserved || !feed_version(feed, cache, &version) ||
++        (expected && rev->valuedouble != expected) || reserved || !feed_version(feed, cache, &version) ||
+         !(releases = parse_feed_entries(entries, addons, &count))) {
+         copy_text(error, cap, "The catalogue update is invalid. Your current catalogue is unchanged.");
+         cJSON_Delete(feed);
+@@ -752,6 +799,7 @@
+             refresh.feed_version = version;
+             refresh.cached = true;
+             refresh.active = cache ? "saved" : "downloaded";
++            digest_hex(data, length, refresh.digest);
+             copy_text(refresh.active_url, sizeof refresh.active_url, url);
+             refresh.updated = time(NULL);
+             result = 1;
+@@ -783,7 +831,7 @@
+         }
+     }
+     close(fd);
+-    if (!data || n != (size_t)st.st_size || apply(data, n, true, "", refresh.error, sizeof refresh.error) < 0)
++    if (!data || n != (size_t)st.st_size || apply(data, n, true, "", 0, refresh.error, sizeof refresh.error) < 0)
+         copy_text(refresh.error, sizeof refresh.error, "Saved catalogue could not be loaded. Using the bundled catalogue.");
+     free(data);
+ }
+@@ -825,6 +873,79 @@
+         if (ip) copy_text(refresh.source_ip, sizeof refresh.source_ip, ip);
+     }
+ }
++static cJSON *read_service_file(const char *name) {
++    int fd = openat(orbit.state_fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) return NULL;
++    char data[8192];
++    struct stat st;
++    ssize_t n = -1;
++    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (off_t)sizeof data)
++        n = read(fd, data, (size_t)st.st_size);
++    close(fd);
++    if (n <= 0 || n != st.st_size) return NULL;
++    data[n] = 0;
++    return cJSON_ParseWithLengthOpts(data, (size_t)n + 1, NULL, true);
++}
++
++static bool service_mask(const cJSON *values, unsigned *mask) {
++    *mask = 0;
++    for (unsigned i = 0; i < SERVICE_COUNT; i++) {
++        const cJSON *flag = cJSON_GetObjectItemCaseSensitive(values, service_keys[i]);
++        if (!cJSON_IsBool(flag)) return false;
++        if (cJSON_IsTrue(flag)) *mask |= 1u << i;
++    }
++    return true;
++}
++
++int services_configure(const cJSON *input, char *error, size_t cap) {
++    const cJSON *values = cJSON_GetObjectItemCaseSensitive(input, "services");
++    unsigned mask;
++    if (!service_mask(values, &mask) || cJSON_GetArraySize(values) != SERVICE_COUNT) {
++        copy_text(error, cap, "Invalid service preferences.");
++        return 400;
++    }
++    char *encoded = cJSON_PrintUnformatted(values);
++    if (!encoded) return 500;
++    int status = 202;
++    pthread_mutex_lock(&orbit.mutex);
++    if (refresh.busy || refresh.pending) {
++        copy_text(error, cap, "Wait for the current refresh to finish.");
++        status = 409;
++    } else if (save_catalogue_file("services-v1.json", "services-v1.tmp", encoded, strlen(encoded))) {
++        copy_text(error, cap, "Unable to save service settings.");
++        status = 500;
++    } else {
++        unsigned prior = atomic_exchange(&service_flags, mask);
++        if ((prior ^ mask) & (1u << SERVICE_CATALOGUE) && !*refresh.source && service_enabled(SERVICE_CATALOGUE)) {
++            refresh.pending = true;
++            pthread_cond_signal(&refresh.changed);
++        }
++    }
++    pthread_mutex_unlock(&orbit.mutex);
++    cJSON_free(encoded);
++    return status;
++}
++
++static bool service_url(const char *origin, const char *path, char out[2048]);
++static void load_services(void) {
++    cJSON *settings = read_service_file("services-v1.json");
++    unsigned mask;
++    if (service_mask(settings, &mask)) atomic_store(&service_flags, mask);
++    cJSON_Delete(settings);
++    cJSON *last = read_service_file("catalogue-origin.json");
++    if (*refresh.digest && !strcmp(refresh.digest, json_text(last, "sha256"))) {
++        const char *url = json_text(last, "url");
++        if (link_url_allowed(url)) copy_text(refresh.active_url, sizeof refresh.active_url, url);
++        refresh.updated = (time_t)json_int(last, "updated");
++        if (*refresh.source && !strcmp(refresh.source, json_text(last, "source")) &&
++            service_url(refresh.source, json_text(last, "artPath"), refresh.artwork)) {
++            copy_text(refresh.artwork_ip, sizeof refresh.artwork_ip, refresh.source_ip);
++            refresh.generation = (int)json_int(last, "generation");
++        }
++    }
++    cJSON_Delete(last);
++}
++
+ static bool stopping(void) {
+     pthread_mutex_lock(&orbit.mutex);
+     bool stopped = refresh.stop || orbit.stop;
+@@ -867,11 +988,9 @@
+     (void)ctx; (void)a; (void)b; (void)c; (void)d;
+     return stopping();
+ }
+-static void check(const char *url, const char *ip) {
+-    char error[256] = {0};
+-    Buffer buf = {0};
++static CURLcode fetch_feed(const char *url, const char *ip, Buffer *buf, long *status) {
+     CURL *curl = curl_easy_init();
+-    long status = 0;
++    *status = 0;
+     CURLcode code = CURLE_FAILED_INIT;
+     if (curl) {
+         struct curl_blob ca = {(void *)orbit_ca, sizeof orbit_ca - 1, CURL_BLOB_COPY};
+@@ -890,9 +1009,9 @@
+         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+         curl_easy_setopt(curl, CURLOPT_USERAGENT, "Orbit-Store/" ORBIT_VERSION);
+         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, collect);
+-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
++        curl_easy_setopt(curl, CURLOPT_WRITEDATA, buf);
+         curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, headers);
+-        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &buf);
++        curl_easy_setopt(curl, CURLOPT_HEADERDATA, buf);
+         curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress);
+         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+         struct curl_slist *destination = NULL;
+@@ -905,22 +1024,117 @@
+             if (code == CURLE_OK) code = curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
+         }
+         if (code == CURLE_OK) code = curl_easy_perform(curl);
+-        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
++        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, status);
+         curl_easy_cleanup(curl);
+         curl_slist_free_all(destination);
+     }
++    return code;
++}
++
++/* Manifests can select data paths on their own origin only. */
++static bool service_url(const char *origin, const char *path, char out[2048]) {
++    const char *scheme = strstr(origin, "://");
++    const char *end = scheme ? strpbrk(scheme + 3, "/?#") : NULL;
++    if (!end || *end != '/' || path[0] != '/' || !path[1] || path[1] == '/' ||
++        strstr(path, "..") || strspn(path, "/-_.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") != strlen(path))
++        return false;
++    int n = snprintf(out, 2048, "%.*s%s", (int)(end - origin), origin, path);
++    return n > 0 && n < 2048 && link_url_allowed(out);
++}
++
++typedef struct {
++    char feed[2048], artwork[2048], digest[65];
++    int revision, generation;
++} Directory;
++
++static bool directory_read(const char *url, const Buffer *buf, Directory *d) {
++    if (buf->size > 16384 || memchr(buf->data, 0, buf->size)) return false;
++    cJSON *document = cJSON_ParseWithLengthOpts(buf->data, buf->size + 1, NULL, true);
++    const cJSON *services = cJSON_GetObjectItemCaseSensitive(document, "services");
++    const cJSON *feed = cJSON_GetObjectItemCaseSensitive(services, "catalogue");
++    const cJSON *art = cJSON_GetObjectItemCaseSensitive(services, "artwork");
++    const char *sha = json_text(feed, "sha256");
++    const cJSON *revision = cJSON_GetObjectItemCaseSensitive(feed, "revision");
++    const cJSON *generation = cJSON_GetObjectItemCaseSensitive(document, "generation");
++    bool valid = json_int(document, "schemaVersion") == 1 && json_int(feed, "feedVersion") == 8 &&
++        cJSON_IsNumber(revision) && revision->valueint > 0 && revision->valuedouble == revision->valueint &&
++        cJSON_IsNumber(generation) && generation->valueint > 0 && generation->valuedouble == generation->valueint &&
++        strlen(sha) == 64 && strspn(sha, "0123456789abcdef") == 64 &&
++        service_url(url, json_text(feed, "path"), d->feed) &&
++        (!art || service_url(url, json_text(art, "basePath"), d->artwork));
++    if (valid) {
++        d->revision = revision->valueint;
++        d->generation = generation->valueint;
++        copy_text(d->digest, sizeof d->digest, sha);
++    }
++    cJSON_Delete(document);
++    return valid;
++}
++
++static void save_origin_locked(void) {
++    cJSON *record = cJSON_CreateObject();
++    cJSON_AddStringToObject(record, "url", refresh.active_url);
++    cJSON_AddStringToObject(record, "sha256", refresh.digest);
++    cJSON_AddNumberToObject(record, "updated", (double)refresh.updated);
++    cJSON_AddStringToObject(record, "source", refresh.source);
++    cJSON_AddNumberToObject(record, "generation", refresh.generation);
++    if (*refresh.artwork) {
++        const char *path = strchr(strstr(refresh.artwork, "://") + 3, '/');
++        if (path) cJSON_AddStringToObject(record, "artPath", path);
++    }
++    char *encoded = cJSON_PrintUnformatted(record);
++    if (encoded) save_catalogue_file("catalogue-origin.json", "catalogue-origin.tmp", encoded, strlen(encoded));
++    cJSON_free(encoded);
++    cJSON_Delete(record);
++}
++
++static void check(const char *url, const char *ip, bool fallback) {
++    char error[256] = {0};
++    Buffer buf = {0};
++    Directory directory = {0};
++    long status = 0;
++    CURLcode code = fetch_feed(url, ip, &buf, &status);
++    if (code == CURLE_OK && status == 200 && buf.size && buf.data[0] == '{') {
++        if (!directory_read(url, &buf, &directory)) {
++            copy_text(error, sizeof error, "Invalid service directory. Keeping your current catalogue.");
++        } else {
++            free(buf.data);
++            buf = (Buffer){0};
++            code = fetch_feed(directory.feed, ip, &buf, &status);
++            char digest[65];
++            if (code == CURLE_OK && status == 200 &&
++                (!buf.size || !digest_hex(buf.data, buf.size, digest) || strcmp(digest, directory.digest)))
++                copy_text(error, sizeof error, "Feed checksum mismatch. Keeping your current catalogue.");
++        }
++    }
+     int applied = -1;
+-    if (code != CURLE_OK)
++    if (*error) {
++        /* A malformed directory never authorizes another request. */
++    } else if (code != CURLE_OK)
+         snprintf(error, sizeof error, "Catalogue connection failed (curl %d: %s). Using your current catalogue.",
+                  (int)code, curl_easy_strerror(code));
+     else if (status == 200 && buf.data)
+-        applied = apply(buf.data, buf.size, false, url, error, sizeof error);
++        applied = apply(buf.data, buf.size, false, *directory.feed ? directory.feed : url,
++                        directory.revision, error, sizeof error);
+     else if (status == 200)
+         copy_text(error, sizeof error, "The catalogue response was empty. Using your current catalogue.");
+     else
+         snprintf(error, sizeof error, "Catalogue refresh failed (HTTP %ld). Using your current catalogue.", status);
+     free(buf.data);
++    if (!fallback && (code != CURLE_OK || status >= 500 || status == 404) && !buf.retry &&
++        service_enabled(SERVICE_CATALOGUE) && strcmp(url, default_feed_url()) && !stopping()) {
++        diagnostics_stage("catalogue-fallback", "error", code ? -(int)code : (int)status);
++        check(default_feed_url(), "", true);
++        return;
++    }
+     pthread_mutex_lock(&orbit.mutex);
++    refresh.fallback = fallback;
++    if (applied >= 0) {
++        copy_text(refresh.artwork, sizeof refresh.artwork, directory.artwork);
++        copy_text(refresh.artwork_ip, sizeof refresh.artwork_ip, ip);
++        refresh.generation = directory.generation;
++        if (*refresh.digest) save_origin_locked();
++    }
+     refresh.outcome = applied > 0 ? "updated" : applied == 0 ? "current" : "failed";
+     refresh.http_status = status;
+     refresh.curl_code = (int)code;
+@@ -947,9 +1161,21 @@
+             char url[sizeof refresh.source], ip[sizeof refresh.source_ip];
+             copy_text(url, sizeof url, *refresh.source ? refresh.source : default_feed_url());
+             copy_text(ip, sizeof ip, refresh.source_ip);
++            bool allowed = service_enabled(SERVICE_CATALOGUE) || *refresh.source;
+             pthread_mutex_unlock(&orbit.mutex);
+-            check(url, ip);
++#ifdef ORBIT_TEST
++            if (!strcmp(url, default_feed_url())) allowed = true;
++#endif
++            if (allowed) check(url, ip, false);
+             pthread_mutex_lock(&orbit.mutex);
++            if (!allowed) {
++                refresh.busy = false;
++                refresh.next_check = time(NULL) + CHECK_INTERVAL;
++                refresh.outcome = "offline";
++                refresh.artwork[0] = 0;
++                refresh.generation = 0;
++                refresh.fallback = false;
++            }
+         } else {
+             struct timespec deadline = {.tv_sec = refresh.next_check};
+             pthread_cond_timedwait(&refresh.changed, &orbit.mutex, &deadline);
+@@ -962,6 +1188,7 @@
+     personal_load();
+     if (!default_feed_url()) return 0;
+     load_feed_source();
++    load_services();
+     pthread_attr_t attr;
+     if (pthread_attr_init(&attr)) return -1;
+     int rc = pthread_attr_setstacksize(&attr, ORBIT_THREAD_STACK);
+@@ -980,17 +1207,47 @@
+     pthread_mutex_unlock(&orbit.mutex);
+     if (started) pthread_join(refresh.thread, NULL);
+ }
++static int compare_game(const void *left, const void *right) {
++    const Release *const *a = left, *const *b = right;
++    return strcmp((*a)->game_id, (*b)->game_id);
++}
++
++/* Both clients poll status. Count distinct titles once per catalogue change. */
++static void catalogue_counts_locked(size_t *games, size_t *addons) {
++    static unsigned long generation;
++    static size_t game_count, addon_count;
++    static bool ready;
++    if (!ready || generation != catalog_generation_locked()) {
++        const Release **rows = calloc(orbit.release_count, sizeof *rows);
++        if (!rows) return;
++        size_t count = 0;
++        for (size_t i = 0; i < orbit.release_count; i++)
++            if (*orbit.releases[i].game_id) rows[count++] = &orbit.releases[i];
++        qsort(rows, count, sizeof *rows, compare_game);
++        game_count = addon_count = 0;
++        for (size_t i = 0; i < count; i++) {
++            if (i && !strcmp(rows[i]->game_id, rows[i-1]->game_id)) continue;
++            if (*rows[i]->addon_id) addon_count++;
++            else game_count++;
++        }
++        free(rows);
++        generation = catalog_generation_locked();
++        ready = true;
++    }
++    *games = game_count;
++    *addons = addon_count;
++}
++
+ cJSON *catalog_status(bool include_source) {
+     cJSON *o = cJSON_CreateObject();
+     pthread_mutex_lock(&orbit.mutex);
+     size_t games = 0, addons = 0;
+-    for (size_t i = 0; i < orbit.release_count; i++) {
+-        if (!*orbit.releases[i].game_id) continue;
+-        bool seen = false;
+-        for (size_t j = 0; j < i; j++)
+-            if (!strcmp(orbit.releases[i].game_id, orbit.releases[j].game_id)) { seen = true; break; }
+-        if (!seen) { if (orbit.releases[i].addon_id[0]) addons++; else games++; }
+-    }
++    catalogue_counts_locked(&games, &addons);
++    cJSON_AddNumberToObject(o, "generation", refresh.generation);
++    cJSON_AddBoolToObject(o, "mirror", *refresh.artwork != 0);
++    cJSON_AddBoolToObject(o, "fallback", refresh.fallback);
++    cJSON_AddStringToObject(o, "sha256", refresh.digest);
++    cJSON_AddStringToObject(o, "serviceVersion", ORBIT_VERSION);
+     cJSON_AddBoolToObject(o, "available", refresh.started);
+     cJSON_AddBoolToObject(o, "busy", refresh.busy || refresh.pending);
+     cJSON_AddBoolToObject(o, "cached", refresh.cached);
+@@ -1009,6 +1266,10 @@
+     cJSON_AddNumberToObject(o, "nextCheck", (double)refresh.next_check);
+     cJSON_AddStringToObject(o, "error", refresh.error);
+     if (include_source) {
++        cJSON *services = cJSON_AddObjectToObject(o, "services");
++        for (unsigned i = 0; i < SERVICE_COUNT; i++)
++            cJSON_AddBoolToObject(services, service_keys[i], service_enabled((OrbitService)i));
++        cJSON_AddStringToObject(o, "artworkRoot", refresh.artwork);
+         cJSON_AddStringToObject(o, "sourceUrl", refresh.source);
+         cJSON_AddStringToObject(o, "sourceIp", refresh.source_ip);
+         cJSON_AddStringToObject(o, "activeUrl", refresh.active_url);
+diff --git a/backend/catalog_view.c b/backend/catalog_view.c
+--- a/backend/catalog_view.c
++++ b/backend/catalog_view.c
+@@ -103,6 +103,9 @@
+         cJSON_DeleteItemFromObjectCaseSensitive(entry, "url");
+         cJSON_DeleteItemFromObjectCaseSensitive(entry, "browserUrl");
+         cJSON_DeleteItemFromObjectCaseSensitive(entry, "pageUrl");
++        if (!cJSON_HasObjectItem(entry, "catalogueOrigin")) {
++            cJSON_AddStringToObject(entry, "catalogueOrigin", catalog_origin(id));
++        }
+         cJSON_AddBoolToObject(entry, "browserAvailable", provider_browser_supported(r));
+         cJSON_AddBoolToObject(entry, "directAvailable", provider_url_supported(r));
+         firmware_describe(entry, orbit.firmware);
+diff --git a/backend/orbit.h b/backend/orbit.h
+--- a/backend/orbit.h
++++ b/backend/orbit.h
+@@ -20,7 +20,7 @@
+ /* Connections per download: the setting's range (1–64), and its default. */
+ #define ORBIT_MAX_RANGES 64
+ #define ORBIT_DEFAULT_CONNECTIONS 8
+-#define ORBIT_VERSION "1.9.11"
++#define ORBIT_VERSION "1.9.12"
+ #define ORBIT_SOURCE_NOTICE_VERSION 1
+ #define ORBIT_SOURCE_ARCHIVE 1U
+ #define ORBIT_SOURCE_VIKINGFILE 2U
+@@ -203,6 +203,12 @@
+ int catalog_start(void);
+ void catalog_stop(void);
+ cJSON *catalog_status(bool include_source);
++const char *catalog_origin(const char *id);
++typedef enum { SERVICE_CATALOGUE, SERVICE_ART, SERVICE_NEWS, SERVICE_SUPPORT,
++               SERVICE_UPDATES, SERVICE_COUNT } OrbitService;
++bool service_enabled(OrbitService service);
++bool service_mirror(char root[2048], char ip[16]);
++int services_configure(const cJSON *input, char *error, size_t cap);
+ cJSON *catalog_personal(void);
+ int catalog_save_personal(const cJSON *doc, char *error, size_t cap);
+ cJSON *catalog_preview(const char *url, char *error, size_t cap);
+diff --git a/backend/support.c b/backend/support.c
+--- a/backend/support.c
++++ b/backend/support.c
+@@ -130,7 +130,7 @@
+         }
+     }
+     time_t now = time(NULL);
+-    if (!checked || now < checked || now - checked >= 21600) {
++    if (service_enabled(SERVICE_SUPPORT) && (!checked || now < checked || now - checked >= 21600)) {
+         checked = now; Buffer b = {0}; CURL *c = curl_easy_init(); long status = 0;
+         if (c) {
+             struct curl_blob ca = {(void *)orbit_ca, sizeof orbit_ca - 1, CURL_BLOB_COPY};
+diff --git a/backend/tvapp.c b/backend/tvapp.c
+--- a/backend/tvapp.c
++++ b/backend/tvapp.c
+@@ -696,7 +696,7 @@
+         code = 409;
+         copy_text(error, cap, "The TV app is installed from Orbit running on your PS5.");
+     } else if (automatic && !tv.stop &&
+-               (tv.busy || tv.automatic_check_after > now || tv.retry_at > now ||
++               (!service_enabled(SERVICE_UPDATES) || tv.busy || tv.automatic_check_after > now || tv.retry_at > now ||
+                 tv.check_after > now)) {
+         /* Opening the TV app again, or another client, shares the console's cooldown. */
+         code = 0;
+diff --git a/backend/updates.c b/backend/updates.c
+--- a/backend/updates.c
++++ b/backend/updates.c
+@@ -479,7 +479,7 @@
+     time_t due = later(later(update.background_after, update.automatic_check_after),
+                        later(update.check_after, update.retry_at));
+     pthread_mutex_unlock(&update.mutex);
+-    bool wanted = available() && notify_wanted(NOTIFY_UPDATE_AVAILABLE);
++    bool wanted = service_enabled(SERVICE_UPDATES) && available() && notify_wanted(NOTIFY_UPDATE_AVAILABLE);
+     pthread_mutex_lock(&update.mutex);
+     if (update.action[0] || update.stop)
+         return false;
+@@ -639,7 +639,7 @@
+         code = 409;
+         copy_text(error, cap, "Updates are available from Orbit running on your PS5.");
+     } else if (automatic && !update.stop &&
+-               (update.busy || update.automatic_check_after > time(NULL) ||
++               (!service_enabled(SERVICE_UPDATES) || update.busy || update.automatic_check_after > time(NULL) ||
+                 update.retry_at > time(NULL) || update.check_after > time(NULL))) {
+         /* Opening more tabs or paired devices shares the console's cooldown. */
+         code = 202;
+diff --git a/package-lock.json b/package-lock.json
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.11",
++  "version": "1.9.12",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "orbit-store-ps5-source",
+-      "version": "1.9.11",
++      "version": "1.9.12",
+       "dependencies": {
+         "react": "^19.1.0",
+         "react-dom": "^19.1.0"
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.11",
++  "version": "1.9.12",
+   "license": "GPL-3.0-or-later",
+   "private": true,
+   "type": "module",
+diff --git a/src/CatalogueUpdates.tsx b/src/CatalogueUpdates.tsx
+--- a/src/CatalogueUpdates.tsx
++++ b/src/CatalogueUpdates.tsx
+@@ -1,6 +1,14 @@
+ import { useEffect, useState } from "react";
+ import { api } from "./api";
+ import { formatDate, t, tn } from "./i18n";
++const serviceLabels = {
++  artwork: "Original artwork hosts when a local image is missing",
++  catalogue: "Orbit upstream feed when the source is blank or unreachable",
++  announcements: "Orbit announcements from GitHub",
++  support: "Support links from GitHub",
++  updates: "Automatic app and service update checks",
++};
++type Services = Record<keyof typeof serviceLabels, boolean>;
+ interface Status {
+   available: boolean;
+   busy: boolean;
+@@ -11,7 +19,13 @@
+   updatedAt?: number;
+   activeCatalogue?: "bundled" | "saved" | "downloaded";
+   activeUrl?: string;
+-  lastResult?: "not-checked" | "current" | "updated" | "failed";
++  lastResult?: "not-checked" | "current" | "updated" | "failed" | "offline";
++  services?: Services;
++  generation?: number;
++  fallback?: boolean;
++  artworkRoot?: string;
++  serviceVersion?: string;
++  sha256?: string;
+   customEntries?: number;
+   httpStatus?: number;
+   checkAfter: number;
+@@ -25,12 +39,13 @@
+   const [sending, setSending] = useState(false);
+   const [draftUrl, setDraftUrl] = useState<string | null>(null);
+   const [draftIp, setDraftIp] = useState<string | null>(null);
++  const [preferences, setPreferences] = useState<Services | null>(null);
+   const [now, setNow] = useState(Date.now());
+   useEffect(() => {
+     let active = true;
+     let loading = false;
+     const read = async () => {
+-      if (loading) return;
++      if (loading || document.hidden) return;
+       loading = true;
+       try {
+         const next = await api<Status>("/catalog/updates");
+@@ -54,11 +69,13 @@
+       clearInterval(timer);
+     };
+   }, []);
+-  async function request(action: { action: "refresh" } | { action: "set-source"; url: string; sourceIp: string }) {
++  async function request(action: { action: "refresh" } | { action: "services"; services: Services } |
++      { action: "set-source"; url: string; sourceIp: string }) {
+     setSending(true);
+     setError("");
+     try {
+       setStatus(await api<Status>("/catalog/updates", action));
++      if (action.action === "services") setPreferences(null);
+       if (action.action === "set-source") {
+         setDraftUrl(null);
+         setDraftIp(null);
+@@ -74,6 +91,7 @@
+     Math.ceil(((status?.checkAfter || 0) * 1000 - now) / 1000),
+   );
+   const sourceUrl = draftUrl ?? status?.sourceUrl ?? "";
++  const services = preferences ?? status?.services;
+   const sourceIp = sourceUrl.trim() ? (draftIp ?? status?.sourceIp ?? "") : "";
+   return (
+     <section
+@@ -83,7 +101,7 @@
+       <h2 id="catalogue-updates-title">{t("Game catalogue")}</h2>
+       <p>
+         {t(
+-          "New games arrive without reinstalling Orbit. Your PS5 checks on startup and every six hours, and keeps a saved catalogue for offline browsing.",
++          "Orbit opens your saved catalogue and checks the configured source every six hours.",
+         )}
+       </p>
+       {status && (
+@@ -110,10 +128,14 @@
+           <div>
+             <dt>{t("Last refresh result")}</dt>
+             <dd>{status.lastResult === "updated" ? t("New revision applied") :
++              status.lastResult === "offline" ? "Local catalogue only" :
+               status.lastResult === "current" ? t("Feed checked. Existing revision already matches.") :
+               status.lastResult === "failed" ? t("Refresh failed. Previous catalogue kept.") : t("Waiting for first check")}</dd>
+           </div>
+           {!!status.httpStatus && <div><dt>HTTP</dt><dd>{status.httpStatus}</dd></div>}
++          {status.serviceVersion && <div><dt>Service</dt><dd>{status.serviceVersion}</dd></div>}
++          {!!status.generation && <div><dt>Homelab generation</dt><dd>{status.generation}</dd></div>}
++          {status.fallback && <div><dt>Last request</dt><dd>Upstream fallback</dd></div>}
+           {!!status.customEntries && <div><dt>{t("Custom releases")}</dt><dd>{status.customEntries}</dd></div>}
+           {!!status.updatedAt && status.activeCatalogue === "downloaded" && (
+             <div><dt>{t("Applied at")}</dt><dd>{formatDate(new Date(status.updatedAt * 1000),
+@@ -122,6 +144,8 @@
+         </dl>
+       )}
+       {status?.activeUrl && <p className="download-location"><code>{status.activeUrl}</code></p>}
++      {status?.sha256 && <details><summary>Active feed checksum</summary>
++        <p className="download-location"><code>{status.sha256}</code></p></details>}
+       <div className="dialog-actions">
+         <button
+           disabled={!status?.available || status.busy || sending || wait > 0}
+@@ -151,7 +175,7 @@
+                 if (draftUrl === null && draftIp === null) setDraftIp("");
+               }} />
+           </label>
+-          <p className="fine">{t("Use a direct HTTPS catalogue URL, or leave it blank to use Orbit's default feed.")}</p>
++          <p className="fine">Enter an HTTPS v8 feed or a service directory URL. A blank field uses local data unless the upstream feed is enabled below.</p>
+           {typeof status.sourceIp === "string" && (
+             <label className="field">
+               {t("Local IPv4 address (optional)")}
+@@ -167,6 +191,25 @@
+           </button>
+         </form>
+       )}
++      {services && <section aria-label="Connected services">
++        <h3>Connected services</h3>
++        <p className="fine">{status?.artworkRoot ? "Local artwork is served from your homelab." :
++          services.artwork ? "Artwork uses the original catalogue hosts." :
++          "Only saved images are available. Enable original artwork or link a directory with artwork."}</p>
++        {(Object.keys(serviceLabels) as (keyof Services)[]).map(key =>
++          <label key={key} className="service-option">
++            <input type="checkbox" checked={services[key]} disabled={sending}
++              onChange={event => setPreferences({ ...services, [key]: event.target.checked })} />
++            {serviceLabels[key]}
++          </label>)}
++        <div className="dialog-actions">
++          <button disabled={sending || status?.busy || !preferences}
++            onClick={() => void request({action: "services", services})}>Save services</button>
++          <button disabled={sending} onClick={() => setPreferences({
++            artwork: false, catalogue: false, announcements: false, support: false, updates: false,
++          })}>Turn all off</button>
++        </div>
++      </section>}
+       {status && !status.available && (
+         <p className="fine">
+           {t(
+diff --git a/src/styles.css b/src/styles.css
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -3428,3 +3428,16 @@
+ .game-insights dl { display:flex; flex-wrap:wrap; gap:1rem 2rem; margin:.7rem 0; }
+ .game-insights dt,.game-insights small { color:var(--text-3,#aaa); font-size:.8rem; }
+ .game-insights dd { margin:.35rem 0; }
++.service-option {
++  display: flex;
++  align-items: center;
++  gap: 0.8rem;
++  padding: 0.65rem 0;
++  cursor: pointer;
++}
++.service-option input[type="checkbox"] {
++  width: 1.25rem;
++  height: 1.25rem;
++  flex-shrink: 0;
++  accent-color: currentColor;
++}

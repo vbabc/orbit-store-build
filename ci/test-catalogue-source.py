@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import Counter
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -79,8 +81,22 @@ def smoke():
                 "/invalid.enc": b"invalid", "/item.bin": b"x",
                 "/title.html": b'<title>Personal test game</title>'}
 
+    requests = Counter()
+    def manifest(path, digest, generation=1):
+        return json.dumps({"schemaVersion": 1, "generation": generation, "services": {
+            "catalogue": {"path": path, "revision": revision, "feedVersion": 8, "sha256": digest},
+            "artwork": {"basePath": "/assets/v1"}
+        }}).encode()
+
+    digest = hashlib.sha256(fixtures["/newer.enc"]).hexdigest()
+    fixtures["/directory.json"] = manifest("/newer.enc", digest)
+    fixtures["/bad.json"] = manifest("/newer.enc", "0" * 64)
+    fixtures["/unsafe.json"] = manifest("//unapproved.example/feed", digest)
+    fixtures["/reverse.json"] = manifest("/newer.enc", digest, 0)
+
     class CatalogueHandler(BaseHTTPRequestHandler):
         def do_GET(self):
+            requests[self.path] += 1
             if self.path == "/retry.enc":
                 self.send_response(429)
                 self.send_header("Retry-After", "120")
@@ -132,6 +148,14 @@ def smoke():
                 initial = wait_for(status, lambda value: value["checkedAt"] and not value["busy"])
                 # ORBIT_TEST substitutes a fixture link in the startup catalogue.
                 assert initial["activeCatalogue"] == "bundled", initial
+                assert not any(initial["services"].values())
+                assert "services" not in api(path)[1]
+                choices = dict(initial["services"], support=True)
+                body = {"action": "services", "services": choices}
+                assert api(path, body=body)[0] == 401
+                assert api(path, token=token, body={"action": "services", "services": {"artwork": 2}})[0] == 400
+                assert api(path, token=token, body=body)[0] == 202
+                assert status()["services"] == choices
                 assert "sourceUrl" not in api(path)[1]
                 assert "sourceIp" not in api(path)[1]
                 assert update(custom, authorized=False) == 401
@@ -183,6 +207,26 @@ def smoke():
                 assert update(custom, ip="127.0.0.1") == 202
                 current = wait_for(status, lambda value: value["sourceUrl"] == custom and not value["busy"])
                 assert current["checkAfter"] == 0 and current["sourceIp"] == "127.0.0.1" and not current["error"]
+                assert update(origin + "/directory.json", ip="127.0.0.1") == 202
+                selected = wait_for(status, lambda value: not value["busy"])
+                assert selected["generation"] == 1 and selected["sha256"] == digest, selected
+                assert selected["artworkRoot"] == origin + "/assets/v1"
+                before = requests["/default.enc"]
+                for endpoint in ("/bad.json", "/unsafe.json", "/reverse.json"):
+                    assert update(origin + endpoint) == 202
+                    failed = wait_for(status, lambda value: not value["busy"])
+                    assert failed["lastResult"] == "failed" and failed["revision"] == revision
+                    assert failed["sha256"] == digest and failed["generation"] == 1
+                assert requests["/default.enc"] == before
+                assert update(custom, ip="127.0.0.1") == 202
+                wait_for(status, lambda value: not value["busy"])
+                samples = []
+                for _ in range(30):
+                    started = time.perf_counter()
+                    assert status()["gameCount"] == current["gameCount"]
+                    samples.append((time.perf_counter() - started) * 1000)
+                print("Local catalogue status latency in ms, p50 %.2f, p95 %.2f" %
+                      (sorted(samples)[14], sorted(samples)[28]))
                 assert refresh() == 202
                 wait_for(status, lambda value: not value["busy"])
 
@@ -190,6 +234,7 @@ def smoke():
                 saved = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("checkedAt") and not value["busy"])
                 assert saved["sourceUrl"] == custom and saved["sourceIp"] == "127.0.0.1" and saved["revision"] == revision
                 assert saved["activeCatalogue"] == "saved"
+                assert saved["services"] == choices and saved["sha256"] == digest
                 code, personal = api("catalog/personal", token=token)
                 assert code == 200 and personal["entries"][0]["id"] == row["id"]
                 assert api("catalog/personal", token=token, body={**personal, "entries": []})[0] == 200

@@ -17,6 +17,7 @@ patch="$root/patches/phase-1-2.patch"
 source_patch="$root/patches/configurable-catalogue.patch"
 personal_catalogue_patch="$root/patches/personal-catalogue.patch"
 version_patch="$root/patches/catalogue-build-version.patch"
+services_patch="$root/patches/services.patch"
 catalogue_overlay="$root/catalogue/refresh.json"
 
 fetch() {
@@ -36,18 +37,11 @@ unzip -q "$archive" -d "$source_inputs"
 (cd "$source_inputs" && sha256sum --check --quiet SOURCE-SHA256SUMS)
 tar -xzf "$patched_source" -C "$work"
 cd "$work/$upstream"
-git apply --check "$patch"
-git apply "$patch"
-git apply --check "$source_patch"
-git apply "$source_patch"
-git apply --check "$personal_catalogue_patch"
-git apply "$personal_catalogue_patch"
-git apply --check "$version_patch"
-git apply "$version_patch"
+bash "$root/ci/prepare-source.sh"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -63,6 +57,7 @@ manifest["catalogueOverlaySha256"] = hashlib.sha256(Path(sys.argv[5]).read_bytes
 manifest["buildVersionPatchSha256"] = hashlib.sha256(Path(sys.argv[6]).read_bytes()).hexdigest()
 manifest["catalogueSourcePatchSha256"] = hashlib.sha256(Path(sys.argv[7]).read_bytes()).hexdigest()
 manifest["personalCataloguePatchSha256"] = hashlib.sha256(Path(sys.argv[8]).read_bytes()).hexdigest()
+manifest["servicesPatchSha256"] = hashlib.sha256(Path(sys.argv[9]).read_bytes()).hexdigest()
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]
 content_version = json.loads(Path("app/sce_sys/param.json").read_text())["contentVersion"]

@@ -71,10 +71,13 @@ def run_service(state, storage, default_url):
 def smoke():
     bundled = Path("catalog/catalog.enc").read_bytes()
     newer = json.loads(unseal(bundled))
-    revision = newer["revision"] + 1
+    previous = {**newer, "revision": newer["revision"] + 1}
+    revision = newer["revision"] + 2
     newer["revision"] = revision
-    fixtures = {"/default.enc": bundled, "/newer.enc": seal(encode(newer)),
-                "/invalid.enc": b"invalid", "/item.bin": b"x"}
+    fixtures = {"/default.enc": bundled, "/working.enc": seal(encode(previous)),
+                "/newer.enc": seal(encode(newer)),
+                "/invalid.enc": b"invalid", "/item.bin": b"x",
+                "/title.html": b'<title>Personal test game</title>'}
 
     class CatalogueHandler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -94,6 +97,8 @@ def smoke():
                 return
             data = fixtures[self.path]
             self.send_response(200)
+            if self.path.endswith(".html"):
+                self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -124,19 +129,46 @@ def smoke():
                 def refresh():
                     return api(path, token=token, body={"action": "refresh"})[0]
 
-                wait_for(status, lambda value: value["checkedAt"] and not value["busy"])
+                initial = wait_for(status, lambda value: value["checkedAt"] and not value["busy"])
+                # ORBIT_TEST substitutes a fixture link in the startup catalogue.
+                assert initial["activeCatalogue"] == "bundled", initial
                 assert "sourceUrl" not in api(path)[1]
                 assert "sourceIp" not in api(path)[1]
                 assert update(custom, authorized=False) == 401
                 assert update("file:///tmp/catalogue-v8.enc") == 400
                 assert update(custom, ip="203.0.113.2") == 400
                 assert update("", ip="127.0.0.1") == 400
+                # Replace the test binary's synthetic download row with an intact feed.
+                assert update(origin + "/working.enc") == 202
+                wait_for(status, lambda value: value["revision"] == revision - 1 and not value["busy"])
+                assert api("catalog/personal")[0] == 401
+                assert api("catalog/preview", token=token, body={"url": "file:///etc/passwd"})[0] == 422
+                code, preview = api("catalog/preview", token=token, body={"url": origin + "/title.html"})
+                assert code == 200 and "Personal test game" in preview["html"]
+                code, personal = api("catalog/personal", token=token)
+                assert code == 200 and personal["entries"] == []
+                row = {"id": "personal-test-fixture", "titleId": "PPSA00001", "title": "Personal test game",
+                       "url": origin + "/item.bin", "filename": "PPSA00001.pkg", "sizeBytes": 1,
+                       "format": "FPKG", "sourceId": "personal"}
+                code, created = api("catalog/personal", token=token, body={**personal, "entries": [row]})
+                assert code == 200 and created["entries"][0]["catalogueOrigin"] == "Custom", (code, created)
+                assert api("catalog/personal", token=token, body=personal)[0] == 409
+                assert api("catalog/personal", token=token, body={**created, "entries": [dict(row, sizeBytes=0)]})[0] == 400
+                assert status()["customEntries"] == 1
+                visible = next(option for option in api("catalog")[1] if option["id"] == row["id"])
+                assert visible["catalogueOrigin"] == "Custom" and "url" not in visible
                 assert update(custom) == 202
-                wait_for(status, lambda value: value["revision"] == revision and not value["busy"])
+                fetched = wait_for(status, lambda value: value["revision"] == revision and not value["busy"])
+                assert fetched["activeCatalogue"] == "downloaded" and fetched["lastResult"] == "updated"
+                assert fetched["activeUrl"] == custom and fetched["customEntries"] == 1
+                assert refresh() == 202
+                unchanged = wait_for(status, lambda value: not value["busy"])
+                assert unchanged["lastResult"] == "current" and unchanged["customEntries"] == 1
                 assert update(invalid) == 202
                 rejected = wait_for(status, lambda value: value["error"] and not value["busy"])
                 assert rejected["revision"] == revision
                 assert rejected["checkAfter"] == 0
+                assert rejected["lastResult"] == "failed" and rejected["activeUrl"] == custom
                 assert refresh() == 202
                 wait_for(status, lambda value: not value["busy"])
                 assert update(origin + "/partial.enc") == 202
@@ -157,13 +189,18 @@ def smoke():
             with run_service(state, storage, default) as api:
                 saved = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("checkedAt") and not value["busy"])
                 assert saved["sourceUrl"] == custom and saved["sourceIp"] == "127.0.0.1" and saved["revision"] == revision
+                assert saved["activeCatalogue"] == "saved"
+                code, personal = api("catalog/personal", token=token)
+                assert code == 200 and personal["entries"][0]["id"] == row["id"]
+                assert api("catalog/personal", token=token, body={**personal, "entries": []})[0] == 200
+                assert api(path)[1]["customEntries"] == 0
                 assert api(path, token=token, body={"action": "set-source", "url": ""})[0] == 202
                 reset = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("sourceUrl") == "" and not value["busy"])
                 assert reset["revision"] == revision and reset["sourceIp"] == ""
         finally:
             server.shutdown()
             thread.join()
-    print("Catalogue URL authentication, refresh, IP override, persistence, transport errors, retry handling and reset passed.")
+    print("Catalogue origin, refresh, IP override, personal entries, metadata preview, authentication, recovery and reset passed.")
 
 
 if __name__ == "__main__":

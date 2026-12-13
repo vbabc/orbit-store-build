@@ -15,6 +15,7 @@ archive_sha=1e837ce8c8dff2d0b72f9642a7685da089cb87e560c8f39cfec15f39812ca5d0
 pacbrew_sha=a85f65de418a8e6a898c6c3e3c870d50fff7618a200e4dd59ea9692af6ecec4d
 patch="$root/patches/phase-1-2.patch"
 source_patch="$root/patches/configurable-catalogue.patch"
+personal_catalogue_patch="$root/patches/personal-catalogue.patch"
 version_patch="$root/patches/catalogue-build-version.patch"
 catalogue_overlay="$root/catalogue/refresh.json"
 
@@ -39,12 +40,14 @@ git apply --check "$patch"
 git apply "$patch"
 git apply --check "$source_patch"
 git apply "$source_patch"
+git apply --check "$personal_catalogue_patch"
+git apply "$personal_catalogue_patch"
 git apply --check "$version_patch"
 git apply "$version_patch"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -59,6 +62,7 @@ manifest["phasePatchSha256"] = hashlib.sha256(Path(sys.argv[4]).read_bytes()).he
 manifest["catalogueOverlaySha256"] = hashlib.sha256(Path(sys.argv[5]).read_bytes()).hexdigest()
 manifest["buildVersionPatchSha256"] = hashlib.sha256(Path(sys.argv[6]).read_bytes()).hexdigest()
 manifest["catalogueSourcePatchSha256"] = hashlib.sha256(Path(sys.argv[7]).read_bytes()).hexdigest()
+manifest["personalCataloguePatchSha256"] = hashlib.sha256(Path(sys.argv[8]).read_bytes()).hexdigest()
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]
 content_version = json.loads(Path("app/sce_sys/param.json").read_text())["contentVersion"]

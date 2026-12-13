@@ -1,0 +1,1234 @@
+diff --git a/app/src/orbit/model.cpp b/app/src/orbit/model.cpp
+--- a/app/src/orbit/model.cpp
++++ b/app/src/orbit/model.cpp
+@@ -210,6 +210,7 @@
+     system.local_session = value.flag("localSessionAvailable");
+     system.state_healthy = value.flag("stateHealthy", true);
+     system.catalogue_revision = value["catalogueRevision"].as_int();
++    system.catalogue_generation = value["catalogueGeneration"].as_int();
+     system.preferred_storage = value.text("preferredStorage");
+     system.delete_archives = value.flag("deleteArchives", true);
+     system.has_extract_archives = value["extractArchives"].is_bool();
+@@ -907,6 +908,7 @@
+     status.available = value.flag("available");
+     status.busy = value.flag("busy");
+     status.cached = value.flag("cached");
++    status.active_catalogue = value.text("activeCatalogue");
+     status.revision = value["revision"].as_int();
+     status.game_count = static_cast<int>(value["gameCount"].as_int());
+     status.checked_at = value.number("checkedAt");
+diff --git a/app/src/orbit/model.hpp b/app/src/orbit/model.hpp
+--- a/app/src/orbit/model.hpp
++++ b/app/src/orbit/model.hpp
+@@ -43,6 +43,7 @@
+     bool local_session = false;
+     bool state_healthy = true;
+     std::int64_t catalogue_revision = 0;
++    std::int64_t catalogue_generation = 0;
+     std::string preferred_storage;
+     int concurrent_downloads = 1;
+     int download_connections = 8; // connections per download; unset on an older service
+@@ -514,6 +515,7 @@
+     int game_count = 0;
+     double checked_at = 0.0; // Unix seconds
+     double check_after = 0.0;
++    std::string active_catalogue;
+     std::string error;
+ };
+ 
+diff --git a/app/src/orbit/settings.cpp b/app/src/orbit/settings.cpp
+--- a/app/src/orbit/settings.cpp
++++ b/app/src/orbit/settings.cpp
+@@ -969,7 +969,11 @@
+             " \xC2\xB7 " + checked;
+         pane.gap(4.0f);
+         pane.body(line, 20.0f, ui::color::text);
+-    }
++        if (!catalogue.active_catalogue.empty())
++            pane.fine(tr(catalogue.active_catalogue == "downloaded" ? "Downloaded feed" :
++                         catalogue.active_catalogue == "saved" ? "Saved feed loaded at startup" : "Bundled with Orbit"));
++    }
++    pane.fine(tr("To set the feed URL or edit custom entries, open App settings in the paired browser."));
+     const int wait = seconds_until(catalogue.check_after);
+     std::string label = tr("Refresh catalogue");
+     if (sending || catalogue.busy)
+diff --git a/app/src/orbit/settings_looks.cpp b/app/src/orbit/settings_looks.cpp
+--- a/app/src/orbit/settings_looks.cpp
++++ b/app/src/orbit/settings_looks.cpp
+@@ -593,6 +593,10 @@
+                                                       : std::string(tr("Not checked yet")));
+             row.text = tr("New games arrive without reinstalling Orbit. Your PS5 checks when Orbit starts "
+                           "and every six hours, and keeps a saved catalogue for browsing offline.");
++            if (!catalogue.active_catalogue.empty())
++                row.text += " " + std::string(tr(catalogue.active_catalogue == "downloaded" ? "Downloaded feed" :
++                                                catalogue.active_catalogue == "saved" ? "Saved feed loaded at startup" :
++                                                "Bundled with Orbit"));
+             if (state.have_catalogue_status && !catalogue.available)
+                 row.text += " " + std::string(tr("Refreshing works with Orbit running on your PS5. This copy uses its bundled "
+                                                  "catalogue."));
+diff --git a/app/src/orbit/store.cpp b/app/src/orbit/store.cpp
+--- a/app/src/orbit/store.cpp
++++ b/app/src/orbit/store.cpp
+@@ -36,9 +36,11 @@
+ std::string catalog_key(const System &system, const Sources &sources)
+ {
+     std::string key = system.version;
++    key += "|" + system.instance_id;
+     key += system.zero_enabled ? "|zero:" + system.zero_address : "|console";
+     key += '|';
+     key += std::to_string(system.catalogue_revision);
++    key += ":" + std::to_string(system.catalogue_generation);
+     key += '|';
+     key += sources.acknowledged ? '1' : '0';
+     key += '|';
+diff --git a/backend/api.c b/backend/api.c
+--- a/backend/api.c
++++ b/backend/api.c
+@@ -584,6 +584,7 @@
+         pthread_mutex_lock(&orbit.mutex);
+         cJSON_AddBoolToObject(o, "stateHealthy", !orbit.state_failed);
+         cJSON_AddNumberToObject(o, "catalogueRevision", orbit.catalog_revision);
++        cJSON_AddNumberToObject(o, "catalogueGeneration", catalog_generation_locked());
+         cJSON_AddStringToObject(o, "preferredStorage", orbit.preferred_storage);
+         cJSON_AddBoolToObject(o, "deleteArchives", orbit.delete_archives);
+         cJSON_AddBoolToObject(o, "extractArchives", orbit.extract_archives);
+@@ -1147,6 +1148,21 @@
+             cJSON_Delete(input);
+             return o ? json_response(c, 201, o) : error(c, (unsigned)code, e);
+         }
++        if (get && !strcmp(url, "/api/v1/catalog/personal"))
++            return json_response(c, 200, catalog_personal());
++        if (post && !strcmp(url, "/api/v1/catalog/personal")) {
++            char message[256] = {0};
++            int code = catalog_save_personal(input, message, sizeof message);
++            cJSON_Delete(input);
++            return code == 200 ? json_response(c, 200, catalog_personal())
++                               : error(c, (unsigned)code, message);
++        }
++        if (post && !strcmp(url, "/api/v1/catalog/preview")) {
++            char message[256] = {0};
++            cJSON *preview = catalog_preview(json_text(input, "url"), message, sizeof message);
++            cJSON_Delete(input);
++            return preview ? json_response(c, 200, preview) : error(c, 422, message);
++        }
+         if (post && !strcmp(url, "/api/v1/catalog/updates")) {
+             char e[256] = {0};
+             const char *action = json_text(input, "action");
+@@ -1273,6 +1289,8 @@
+             r->large = true; large_requests++; r->limit = ORBIT_RECEIVE_CHUNK;
+         } else if (!strcmp(url, "/api/v1/links") && authorized(c)) {
+             r->limit = ORBIT_LINKS_BODY; /* Up to 20 pasted links. */
++        } else if (!strcmp(url, "/api/v1/catalog/personal") && authorized(c) && large_requests < 2) {
++            r->large = true; large_requests++; r->limit = 128 * 1024;
+         } else if (!strcmp(url, "/api/v1/space") && authorized(c)) {
+             r->limit = SPACE_BODY; /* Up to 128 items to delete. */
+         }
+diff --git a/backend/catalog.c b/backend/catalog.c
+--- a/backend/catalog.c
++++ b/backend/catalog.c
+@@ -5,6 +5,7 @@
+ #include "ca.h"
+ #include "orbit.h"
+ #include "links.h"
++#include "provider_network.h"
+ #include <arpa/inet.h>
+ #include <ctype.h>
+ #include <curl/curl.h>
+@@ -27,6 +28,11 @@
+ #define CHECK_INTERVAL (6 * 60 * 60)
+ #define SOURCE_FILE "catalogue-source.txt"
+ #define SOURCE_TEMP "catalogue-source.tmp"
++#define PERSONAL_FILE "catalogue-personal.enc"
++#define PERSONAL_TEMP "catalogue-personal.tmp"
++#define PERSONAL_LIMIT (128 * 1024)
++#define PERSONAL_COUNT 32
++static cJSON *personal_rows, *base_rows; /* Protected by orbit.mutex. */
+ static struct {
+     pthread_cond_t changed;
+     pthread_t thread;
+@@ -34,6 +40,10 @@
+     unsigned feed_version;
+     time_t checked, updated, check_after, next_check;
+     char error[256];
++    const char *active, *outcome;
++    long http_status;
++    int curl_code;
++    char active_url[sizeof ((Release *)0)->url];
+     char source[sizeof ((Release *)0)->url];
+     char source_ip[INET_ADDRSTRLEN];
+ } refresh = {.changed = PTHREAD_COND_INITIALIZER}; /* Protected by orbit.mutex. */
+@@ -308,9 +318,10 @@
+     size_t i = 0;
+     cJSON_ArrayForEach(entry, entries) {
+         char cover[2048], hero[2048];
++        bool personal = !strncmp(json_text(entry, "id"), "personal-", 9);
+         if (release_parse(entry, &releases[i], false) ||
+-            !text_field(entry, "cover", cover, sizeof cover, true) || strncmp(cover, "https://", 8) ||
+-            !text_field(entry, "hero", hero, sizeof hero, true) || strncmp(hero, "https://", 8))
++            !text_field(entry, "cover", cover, sizeof cover, !personal) || (*cover && strncmp(cover, "https://", 8)) ||
++            !text_field(entry, "hero", hero, sizeof hero, !personal) || (*hero && strncmp(hero, "https://", 8)))
+             goto invalid;
+         const char *fallbacks[] = {"coverFallback", "heroFallback"};
+         for (size_t k = 0; k < sizeof fallbacks / sizeof fallbacks[0]; k++) {
+@@ -467,7 +478,172 @@
+ static int save_cache(const char *data, size_t length) {
+     return save_catalogue_file("catalogue.json", "catalogue.tmp", data, length);
+ }
+-static int apply(const char *data, size_t length, bool cache, char *error, size_t cap) {
++static const cJSON *catalog_base_locked(void) { return base_rows ? base_rows : orbit.catalog; }
++
++static cJSON *merge_personal(const cJSON *base, const cJSON *rows) {
++    cJSON *all = cJSON_Duplicate(base, true);
++    if (!all) return NULL;
++    const cJSON *row;
++    cJSON_ArrayForEach(row, rows) {
++        cJSON *copy = cJSON_Duplicate(row, true);
++        if (!copy || !cJSON_AddItemToArray(all, copy)) {
++            cJSON_Delete(copy);
++            cJSON_Delete(all);
++            return NULL;
++        }
++    }
++    return all;
++}
++
++/* The editor and the saved document use a versioned, deliberately small format.
++ * Build catalogue rows here so imported data cannot set internal routing fields. */
++static cJSON *personal_parse(const cJSON *doc) {
++    const cJSON *rows = cJSON_GetObjectItemCaseSensitive(doc, "entries");
++    if (!cJSON_IsObject(doc) || json_int(doc, "schemaVersion") != 1 ||
++        !cJSON_IsArray(rows) || cJSON_GetArraySize(rows) > PERSONAL_COUNT) return NULL;
++    cJSON *result = cJSON_CreateArray();
++    if (!result) return NULL;
++    const cJSON *entry;
++    cJSON_ArrayForEach(entry, rows) {
++        const char *id = json_text(entry, "id"), *title = json_text(entry, "title"),
++                   *title_id = json_text(entry, "titleId"), *url = json_text(entry, "url"),
++                   *source = json_text(entry, "sourceId"), *cover = json_text(entry, "cover"),
++                   *page = json_text(entry, "pageUrl");
++        if (!cJSON_IsObject(entry) || strncmp(id, "personal-", 9) || !identifier(id) ||
++            !*title || !link_url_allowed(url) || (*page && !link_url_allowed(page)) ||
++            (*cover && (strncmp(cover, "https://", 8) || !link_url_allowed(cover))) ||
++            (!source_flag(source) && strcmp(source, "personal"))) goto invalid;
++        char game[64];
++        if (snprintf(game, sizeof game, "personal-%s", title_id) >= (int)sizeof game) goto invalid;
++        cJSON *row = cJSON_CreateObject();
++        if (!row || !cJSON_AddItemToArray(result, row)) { cJSON_Delete(row); goto invalid; }
++        static const char *fields[] = {"id", "title", "titleId", "url", "filename", "sizeBytes", "format",
++                                      "sourceId", "cover", "description", "pageUrl", "sha256", "compression",
++                                      "extractedBytes", "archiveContents", "version"};
++        for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
++            const cJSON *value = cJSON_GetObjectItemCaseSensitive(entry, fields[i]);
++            if (!value) continue;
++            cJSON *copy = cJSON_Duplicate(value, true);
++            if (!copy || !cJSON_AddItemToObject(row, fields[i], copy)) { cJSON_Delete(copy); goto invalid; }
++        }
++        if (!cJSON_AddStringToObject(row, "gameId", game) ||
++            !cJSON_AddStringToObject(row, "platform", !strncmp(title_id, "CUSA", 4) ? "ps4" : "ps5") ||
++            !cJSON_AddStringToObject(row, "hero", cover) ||
++            !cJSON_AddStringToObject(row, "provider", !strcmp(source, "personal") ? "Custom link" : source) ||
++            !cJSON_AddStringToObject(row, "catalogueOrigin", "Custom") ||
++            !cJSON_AddStringToObject(row, "artworkLayout", "wide")) goto invalid;
++        if (provider_browser_source(source) && !cJSON_AddStringToObject(row, "browserUrl", url)) goto invalid;
++    }
++    return result;
++invalid:
++    cJSON_Delete(result);
++    return NULL;
++}
++
++/* Takes ownership of rows on success only. The last valid catalogue stays active
++ * if validation, queue persistence or the atomic personal file write fails. */
++static int personal_replace_locked(cJSON *rows, bool persist, char *error, size_t cap) {
++    cJSON *merged = merge_personal(catalog_base_locked(), rows);
++    size_t count = 0;
++    Release *releases = merged ? parse_feed_entries(merged, orbit.addons, &count) : NULL;
++    if (!releases) {
++        cJSON_Delete(merged);
++        copy_text(error, cap, "Check the title ID, host, filename, format and size. Every release needs a unique ID.");
++        return 400;
++    }
++    bool saved = true;
++    if (persist) {
++        cJSON *doc = cJSON_CreateObject();
++        unsigned char *sealed = NULL;
++        size_t sealed_size = 0;
++        char *data = NULL;
++        if (doc && cJSON_AddNumberToObject(doc, "schemaVersion", 1) &&
++            cJSON_AddItemReferenceToObject(doc, "entries", rows)) data = cJSON_PrintUnformatted(doc);
++        saved = data && strlen(data) <= PERSONAL_LIMIT &&
++                !catalog_seal((unsigned char *)data, strlen(data), CATALOG_PURPOSE_FEED, &sealed, &sealed_size) &&
++                !state_save_locked() && !save_catalogue_file(PERSONAL_FILE, PERSONAL_TEMP, (char *)sealed, sealed_size);
++        free(sealed);
++        free(data);
++        cJSON_Delete(doc);
++    }
++    if (saved) {
++        if (!base_rows) base_rows = orbit.catalog;
++        else cJSON_Delete(orbit.catalog);
++        orbit.catalog = merged;
++        cJSON_Delete(personal_rows);
++        personal_rows = rows;
++        memcpy(orbit.releases, releases, count * sizeof *releases);
++        orbit.release_count = count;
++        catalog_replaced_locked();
++    } else {
++        cJSON_Delete(merged);
++        copy_text(error, cap, "Could not save the custom catalogue.");
++    }
++    free(releases);
++    return saved ? 200 : 503;
++}
++
++static void personal_load(void) {
++    int fd = openat(orbit.state_fd, PERSONAL_FILE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) return;
++    struct stat st;
++    unsigned char *sealed = NULL, *plain = NULL;
++    size_t n = 0, length = 0;
++    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&
++        st.st_size <= PERSONAL_LIMIT + CATALOG_SEAL_OVERHEAD) {
++        sealed = malloc((size_t)st.st_size);
++        if (sealed) while (n < (size_t)st.st_size) {
++            ssize_t got = read(fd, sealed + n, (size_t)st.st_size - n);
++            if (got < 0 && errno == EINTR) continue;
++            if (got <= 0) break;
++            n += (size_t)got;
++        }
++        if (sealed && n == (size_t)st.st_size)
++            catalog_open(sealed, n, CATALOG_PURPOSE_FEED, &plain, &length);
++    }
++    close(fd);
++    cJSON *doc = plain ? cJSON_ParseWithLengthOpts((char *)plain, length + 1, NULL, true) : NULL;
++    cJSON *rows = doc ? personal_parse(doc) : NULL;
++    char error[256] = "";
++    pthread_mutex_lock(&orbit.mutex);
++    int code = rows ? personal_replace_locked(rows, false, error, sizeof error) : 400;
++    pthread_mutex_unlock(&orbit.mutex);
++    if (code != 200) {
++        cJSON_Delete(rows);
++        diagnostics_stage("custom-catalogue", "error", 400);
++    }
++    cJSON_Delete(doc);
++    free(plain);
++    free(sealed);
++}
++
++cJSON *catalog_personal(void) {
++    cJSON *doc = cJSON_CreateObject();
++    pthread_mutex_lock(&orbit.mutex);
++    cJSON_AddNumberToObject(doc, "schemaVersion", 1);
++    cJSON_AddNumberToObject(doc, "generation", catalog_generation_locked());
++    cJSON_AddItemToObject(doc, "entries", personal_rows ? cJSON_Duplicate(personal_rows, true) : cJSON_CreateArray());
++    pthread_mutex_unlock(&orbit.mutex);
++    return doc;
++}
++
++int catalog_save_personal(const cJSON *doc, char *error, size_t cap) {
++    cJSON *rows = personal_parse(doc);
++    if (!rows) { copy_text(error, cap, "Invalid custom catalogue document. Use schemaVersion 1 and up to 32 entries."); return 400; }
++    pthread_mutex_lock(&orbit.mutex);
++    int code = 409;
++    if (json_int(doc, "generation") != (int64_t)catalog_generation_locked())
++        copy_text(error, cap, "The catalogue changed while you were editing. Reload it before saving.");
++    else if (orbit.stop || refresh.stop)
++        copy_text(error, cap, "Orbit is stopping. Reopen the app before saving.");
++    else
++        code = personal_replace_locked(rows, true, error, cap);
++    pthread_mutex_unlock(&orbit.mutex);
++    if (code != 200) cJSON_Delete(rows);
++    diagnostics_stage("custom-catalogue", code == 200 ? "ok" : "error", code);
++    return code;
++}
++static int apply(const char *data, size_t length, bool cache, const char *url, char *error, size_t cap) {
+     unsigned char *plain = NULL, *migrated = NULL;
+     size_t plain_length = 0, migrated_length = 0;
+     bool legacy = false;
+@@ -499,10 +675,14 @@
+     size_t count = 0;
+     unsigned version = 0;
+     Release *releases = NULL;
++    const cJSON *row;
++    bool reserved = false;
++    cJSON_ArrayForEach(row, entries)
++        if (!strncmp(json_text(row, "id"), "personal-", 9)) { reserved = true; break; }
+     if (!cJSON_IsObject(feed) || end != (char *)plain + plain_length || !cJSON_IsNumber(schema) || schema->valuedouble != 1 ||
+         !cJSON_IsNumber(rev) || !isfinite(rev->valuedouble) || rev->valuedouble < 1 ||
+         rev->valuedouble > 2147483647 || floor(rev->valuedouble) != rev->valuedouble ||
+-        !feed_version(feed, cache, &version) ||
++        reserved || !feed_version(feed, cache, &version) ||
+         !(releases = parse_feed_entries(entries, addons, &count))) {
+         copy_text(error, cap, "The catalogue update is invalid. Your current catalogue is unchanged.");
+         cJSON_Delete(feed);
+@@ -539,29 +719,44 @@
+         result = 0;
+     } else if (revision == orbit.catalog_revision &&
+                !(!cache && version > refresh.feed_version)) {
+-        if (!cJSON_Compare(entries, orbit.catalog, true) || !cJSON_Compare(addons, orbit.addons, true))
++        if (!cJSON_Compare(entries, catalog_base_locked(), true) || !cJSON_Compare(addons, orbit.addons, true))
+             copy_text(error, cap, "The catalogue changed without a new revision. Keeping the saved copy.");
+         else result = 0;
+     } else if (orbit.stop || refresh.stop) {
+         copy_text(error, cap, "Orbit is stopping. The catalogue was not changed.");
+-    } else if (!cache && (state_save_locked() || save_cache(data, length))) {
+-        /* Persist each job's original release before a catalogue can remove/change it. */
+-        copy_text(error, cap, "Could not save the catalogue. Your current catalogue is unchanged.");
+     } else {
+-        cJSON_DetachItemViaPointer(feed, entries);
+-        cJSON_DetachItemViaPointer(feed, addons);
+-        cJSON_Delete(orbit.catalog);
+-        cJSON_Delete(orbit.addons);
+-        orbit.catalog = entries;
+-        orbit.addons = addons;
+-        memcpy(orbit.releases, releases, count * sizeof *releases);
+-        orbit.release_count = count;
+-        orbit.catalog_revision = revision;
+-        catalog_replaced_locked();
+-        refresh.feed_version = version;
+-        refresh.cached = true;
+-        refresh.updated = time(NULL);
+-        result = 0;
++        cJSON *merged = personal_rows ? merge_personal(entries, personal_rows) : NULL;
++        if (personal_rows) {
++            free(releases);
++            releases = merged ? parse_feed_entries(merged, addons, &count) : NULL;
++        }
++        if (!releases) {
++            copy_text(error, cap, "The new feed and custom entries do not fit together. Keeping the current catalogue.");
++        } else if (!cache && (state_save_locked() || save_cache(data, length))) {
++            /* Persist each job's original release before a catalogue can remove/change it. */
++            copy_text(error, cap, "Could not save the catalogue. Your current catalogue is unchanged.");
++        } else {
++            cJSON_DetachItemViaPointer(feed, entries);
++            cJSON_DetachItemViaPointer(feed, addons);
++            cJSON_Delete(base_rows);
++            cJSON_Delete(orbit.catalog);
++            cJSON_Delete(orbit.addons);
++            base_rows = merged ? entries : NULL;
++            orbit.catalog = merged ? merged : entries;
++            orbit.addons = addons;
++            merged = NULL;
++            memcpy(orbit.releases, releases, count * sizeof *releases);
++            orbit.release_count = count;
++            orbit.catalog_revision = revision;
++            catalog_replaced_locked();
++            refresh.feed_version = version;
++            refresh.cached = true;
++            refresh.active = cache ? "saved" : "downloaded";
++            copy_text(refresh.active_url, sizeof refresh.active_url, url);
++            refresh.updated = time(NULL);
++            result = 1;
++        }
++        cJSON_Delete(merged);
+     }
+     pthread_mutex_unlock(&orbit.mutex);
+     free(releases);
+@@ -588,7 +783,7 @@
+         }
+     }
+     close(fd);
+-    if (!data || n != (size_t)st.st_size || apply(data, n, true, refresh.error, sizeof refresh.error))
++    if (!data || n != (size_t)st.st_size || apply(data, n, true, "", refresh.error, sizeof refresh.error) < 0)
+         copy_text(refresh.error, sizeof refresh.error, "Saved catalogue could not be loaded. Using the bundled catalogue.");
+     free(data);
+ }
+@@ -714,17 +909,21 @@
+         curl_easy_cleanup(curl);
+         curl_slist_free_all(destination);
+     }
++    int applied = -1;
+     if (code != CURLE_OK)
+         snprintf(error, sizeof error, "Catalogue connection failed (curl %d: %s). Using your current catalogue.",
+                  (int)code, curl_easy_strerror(code));
+     else if (status == 200 && buf.data)
+-        apply(buf.data, buf.size, false, error, sizeof error);
++        applied = apply(buf.data, buf.size, false, url, error, sizeof error);
+     else if (status == 200)
+         copy_text(error, sizeof error, "The catalogue response was empty. Using your current catalogue.");
+     else
+         snprintf(error, sizeof error, "Catalogue refresh failed (HTTP %ld). Using your current catalogue.", status);
+     free(buf.data);
+     pthread_mutex_lock(&orbit.mutex);
++    refresh.outcome = applied > 0 ? "updated" : applied == 0 ? "current" : "failed";
++    refresh.http_status = status;
++    refresh.curl_code = (int)code;
+     refresh.checked = time(NULL);
+     refresh.check_after = code == CURLE_OK && (status == 429 || status == 503) && buf.retry > 0
+                               ? refresh.checked + buf.retry
+@@ -734,6 +933,8 @@
+     copy_text(refresh.error, sizeof refresh.error, error);
+     refresh.busy = false;
+     pthread_mutex_unlock(&orbit.mutex);
++    diagnostics_stage("catalogue-refresh", applied < 0 ? "error" : "ok",
++                      code != CURLE_OK ? -(int)code : (int)status);
+ }
+ static void *worker(void *unused) {
+     (void)unused;
+@@ -758,6 +959,7 @@
+     return NULL;
+ }
+ int catalog_start(void) {
++    personal_load();
+     if (!default_feed_url()) return 0;
+     load_feed_source();
+     pthread_attr_t attr;
+@@ -793,6 +995,11 @@
+     cJSON_AddBoolToObject(o, "busy", refresh.busy || refresh.pending);
+     cJSON_AddBoolToObject(o, "cached", refresh.cached);
+     cJSON_AddNumberToObject(o, "revision", orbit.catalog_revision);
++    cJSON_AddStringToObject(o, "activeCatalogue", refresh.active ? refresh.active : "bundled");
++    cJSON_AddStringToObject(o, "lastResult", refresh.outcome ? refresh.outcome : "not-checked");
++    cJSON_AddNumberToObject(o, "httpStatus", refresh.http_status);
++    cJSON_AddNumberToObject(o, "curlCode", refresh.curl_code);
++    cJSON_AddNumberToObject(o, "customEntries", cJSON_GetArraySize(personal_rows));
+     cJSON_AddNumberToObject(o, "feedVersion", refresh.feed_version);
+     cJSON_AddNumberToObject(o, "gameCount", (double)games);
+     cJSON_AddNumberToObject(o, "addonCount", (double)addons);
+@@ -804,6 +1011,7 @@
+     if (include_source) {
+         cJSON_AddStringToObject(o, "sourceUrl", refresh.source);
+         cJSON_AddStringToObject(o, "sourceIp", refresh.source_ip);
++        cJSON_AddStringToObject(o, "activeUrl", refresh.active_url);
+     }
+     pthread_mutex_unlock(&orbit.mutex);
+     return o;
+diff --git a/backend/catalog_preview.c b/backend/catalog_preview.c
+new file mode 100644
+--- /dev/null
++++ b/backend/catalog_preview.c
+@@ -0,0 +1,81 @@
++#include "orbit.h"
++#include "links.h"
++#include "ca.h"
++#include "provider_network.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++
++#define PREVIEW_LIMIT (256 * 1024)
++typedef struct { char *data; size_t length; } Preview;
++
++static size_t preview_body(char *data, size_t size, size_t count, void *context) {
++    Preview *preview = context;
++    if (size && count > SIZE_MAX / size) return 0;
++    size_t length = size * count;
++    if (length > PREVIEW_LIMIT - preview->length) return 0;
++    char *next = realloc(preview->data, preview->length + length + 1);
++    if (!next) return 0;
++    preview->data = next;
++    memcpy(next + preview->length, data, length);
++    preview->length += length;
++    next[preview->length] = 0;
++    return length;
++}
++
++cJSON *catalog_preview(const char *url, char *error, size_t cap) {
++    if (!link_url_allowed(url)) {
++        copy_text(error, cap, "Enter a public HTTPS page URL.");
++        return NULL;
++    }
++    CURL *curl = curl_easy_init();
++    if (!curl) {
++        copy_text(error, cap, "Could not initialize the page preview.");
++        return NULL;
++    }
++    Preview preview = {0};
++    struct curl_blob ca = {(void *)orbit_ca, sizeof orbit_ca - 1, CURL_BLOB_COPY};
++    curl_easy_setopt(curl, CURLOPT_URL, url);
++    curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &ca);
++#ifdef ORBIT_TEST
++    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http");
++    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http");
++#else
++    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
++    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
++#endif
++    curl_easy_setopt(curl, CURLOPT_OPENSOCKETFUNCTION, provider_open_socket);
++    curl_easy_setopt(curl, CURLOPT_PROXY, "");
++    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
++    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
++    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 4L);
++    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
++    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
++    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Orbit-Store/" ORBIT_VERSION);
++    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, preview_body);
++    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &preview);
++    long status = 0;
++    char *type = NULL, *effective = NULL;
++    CURLcode code = curl_easy_perform(curl);
++    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
++    curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &type);
++    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective);
++    bool html = type && !strncasecmp(type, "text/html", 9);
++    cJSON *out = NULL;
++    if ((code == CURLE_OK || (code == CURLE_WRITE_ERROR && preview.length > 0)) &&
++        status == 200 && html && preview.data) {
++        out = cJSON_CreateObject();
++        if (!out || !cJSON_AddStringToObject(out, "html", preview.data) ||
++            !cJSON_AddStringToObject(out, "url", effective ? effective : url)) {
++            cJSON_Delete(out);
++            out = NULL;
++        }
++    }
++    if (!out)
++        snprintf(error, cap, "Could not read page metadata (HTTP %ld, curl %d). Enter the fields manually.", status, (int)code);
++    curl_easy_cleanup(curl);
++    diagnostics_stage("catalogue-preview", out ? "ok" : "error", code ? -(int)code : (int)status);
++    free(preview.data);
++    return out;
++}
+diff --git a/backend/catalog_view.c b/backend/catalog_view.c
+--- a/backend/catalog_view.c
++++ b/backend/catalog_view.c
+@@ -102,6 +102,7 @@
+         }
+         cJSON_DeleteItemFromObjectCaseSensitive(entry, "url");
+         cJSON_DeleteItemFromObjectCaseSensitive(entry, "browserUrl");
++        cJSON_DeleteItemFromObjectCaseSensitive(entry, "pageUrl");
+         cJSON_AddBoolToObject(entry, "browserAvailable", provider_browser_supported(r));
+         cJSON_AddBoolToObject(entry, "directAvailable", provider_url_supported(r));
+         firmware_describe(entry, orbit.firmware);
+diff --git a/backend/debrid.c b/backend/debrid.c
+--- a/backend/debrid.c
++++ b/backend/debrid.c
+@@ -31,7 +31,8 @@
+ }
+ static int domain_host(const char *domain) {
+     if (!strcmp(domain, "archive.org")) return 0;
+-    if (!strcmp(domain, "vikingfile.com") || !strcmp(domain, "vik1ngfile.site")) return 1;
++    if (!strcmp(domain, "vikingfile.com") || !strcmp(domain, "vik1ngfile.site") ||
++        !strcmp(domain, "vik1ngf1le.online")) return 1;
+     if (!strcmp(domain, "datanodes.to")) return 2;
+     if (!strcmp(domain, "1fichier.com")) return 3;
+     return -1;
+@@ -161,6 +162,8 @@
+     const char *code = json_text(json, "error");
+     const char *text = !strcmp(code, "BAD_TOKEN") || !strcmp(code, "NO_AUTH")
+         ? "TorBox rejected the API key. Reconnect your account."
++        : !strcmp(code, "UNSUPPORTED_SITE") ? "TorBox does not support this link or its redirected file host."
++        : !strcmp(code, "DOWNLOAD_LIMIT_REACHED") ? "The daily TorBox limit for this host has been reached."
+         : status == 429 ? "TorBox rate limit reached. Wait before retrying."
+         : !strcmp(code, "PLAN_RESTRICTED_FEATURE") ? "Your TorBox plan does not include this download feature."
+         : !strcmp(code, "DOWNLOAD_TOO_LARGE") ? "This file exceeds your TorBox download limit."
+@@ -237,6 +240,8 @@
+         if (rc != CURLE_OK) copy_text(err, cap, halted(job) ? "TorBox request stopped." : "Could not reach TorBox. Check your connection and retry.");
+         else if (removed) copy_text(err, cap, SOURCE_REMOVED);
+         else message(json, reply.status, err, cap);
++        if (job) diagnostics_stage("torbox", "error",
++                                   rc != CURLE_OK ? -(int)rc : (int)reply.status);
+         cJSON_Delete(json); return NULL;
+     }
+     return json;
+diff --git a/backend/diagnostics.c b/backend/diagnostics.c
+--- a/backend/diagnostics.c
++++ b/backend/diagnostics.c
+@@ -79,6 +79,11 @@
+ #define ALLOWED(value, ...) allowed(value, (const char *const[]){__VA_ARGS__}, sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *))
+ static const char *reason(const char *error) {
+     if (!*error) return "none";
++    if (strstr(error, "TorBox does not support")) return "torbox-unsupported-link";
++    if (strstr(error, "TorBox limit") || strstr(error, "TorBox download limit")) return "torbox-size-or-daily-limit";
++    if (strstr(error, "TorBox rate limit")) return "torbox-rate-limited";
++    if (strstr(error, "TorBox plan")) return "torbox-plan-restricted";
++    if (strstr(error, "TorBox")) return "torbox-error";
+     if (strstr(error, "page instead of")) return "provider-returned-page";
+     if (strstr(error, "Source check failed")) return "source-check-failed";
+     if (strstr(error, "Source size changed")) return "source-size-changed";
+@@ -100,7 +105,7 @@
+     if (!j) return e;
+     for (size_t i = 0; i < orbit.job_count; i++)
+         if (j == &orbit.jobs[i]) e.download = (unsigned)i + 1;
+-    e.provider = ALLOWED(j->release.source, "archive", "vikingfile", "akirabox", "datanodes", "1fichier");
++    e.provider = ALLOWED(j->release.source, "archive", "vikingfile", "akirabox", "datanodes", "1fichier", "personal", "link");
+     e.status = ALLOWED(j->status, "queued", "downloading", "verifying", "waiting-extraction", "inspecting", "extracting", "retrying", "paused", "cancelled", "complete", "error");
+     e.reason = reason(j->error);
+     e.attempts = j->attempts;
+@@ -113,7 +118,7 @@
+ void diagnostics_event_locked(const char *phase, const Job *j, long http_status, int curl_code) {
+     Event e = job_event(j);
+     if (!started) started = e.at;
+-    e.phase = ALLOWED(phase, "startup", "catalogue-cache", "https", "saved-state", "process-identity", "pairing", "firmware", "listener", "listener-recovery", "download-worker", "launcher", "integrations", "catalogue", "updates", "kraken", "library", "browser", "tv-app", "artwork", "notification", "ready", "shutdown", "browser-modules", "browser-user-service", "browser-launch", "browser-user-cleanup", "browser-native-identity", "browser-native-identity-cleanup", "browser-native-return", "queued", "pause", "resume", "retry", "cancel", "transfer-start", "transfer-end", "extract-start", "drive-recognised");
++    e.phase = ALLOWED(phase, "startup", "catalogue-cache", "https", "saved-state", "process-identity", "pairing", "firmware", "listener", "listener-recovery", "download-worker", "launcher", "integrations", "catalogue", "catalogue-refresh", "catalogue-preview", "custom-catalogue", "torbox", "updates", "kraken", "library", "browser", "tv-app", "artwork", "notification", "ready", "shutdown", "browser-modules", "browser-user-service", "browser-launch", "browser-user-cleanup", "browser-native-identity", "browser-native-identity-cleanup", "browser-native-return", "queued", "pause", "resume", "retry", "cancel", "transfer-start", "transfer-end", "extract-start", "drive-recognised");
+     e.http_status = http_status >= 100 && http_status <= 599 ? http_status : 0;
+     e.curl_code = curl_code >= 0 && curl_code <= 999 ? curl_code : 0;
+     events[event_next] = e;
+@@ -126,7 +131,8 @@
+     Event *e = &events[(event_next + EVENT_LIMIT - 1) % EVENT_LIMIT];
+     e->status = ALLOWED(status, "started", "ok", "error", "skipped", "requested");
+     e->result = result;
+-    trace_write(e);
++    if (strcmp(e->phase, "catalogue-refresh") && strcmp(e->phase, "catalogue-preview") &&
++        strcmp(e->phase, "custom-catalogue") && strcmp(e->phase, "torbox")) trace_write(e);
+     pthread_mutex_unlock(&orbit.mutex);
+ }
+ static cJSON *event_json(const Event *e) {
+diff --git a/backend/orbit.h b/backend/orbit.h
+--- a/backend/orbit.h
++++ b/backend/orbit.h
+@@ -203,6 +203,9 @@
+ int catalog_start(void);
+ void catalog_stop(void);
+ cJSON *catalog_status(bool include_source);
++cJSON *catalog_personal(void);
++int catalog_save_personal(const cJSON *doc, char *error, size_t cap);
++cJSON *catalog_preview(const char *url, char *error, size_t cap);
+ int catalog_set_source(const char *url, const char *ip, char *error, size_t cap);
+ int catalog_refresh(char *error, size_t cap);
+ bool provider_supported(const Release *release);
+diff --git a/backend/providers.c b/backend/providers.c
+--- a/backend/providers.c
++++ b/backend/providers.c
+@@ -351,6 +351,8 @@
+ bool provider_url_supported(const Release *release) {
+     /* A link the user pasted: any https host, guarded like provider downloads. */
+     if (!strcmp(release->source, "link")) return link_url_allowed(release->url);
++    if (!strcmp(release->source, "personal"))
++        return !strncmp(release->id, "personal-", 9) && link_url_allowed(release->url);
+     if (!strcmp(release->id, "orbit-network-check"))
+         return !strcmp(release->url,
+                        "https://raw.githubusercontent.com/DaveGamble/cJSON/v1.7.19/LICENSE");
+@@ -411,7 +413,7 @@
+ #ifdef ORBIT_TEST
+     /* Test binaries may parse the catalogue, but may only transfer fixtures. */
+     return !strncmp(release->url, "http://127.0.0.1:", 17) &&
+-           (!strcmp(release->source, "archive") || !strcmp(release->source, "link") ||
++           (!strcmp(release->source, "archive") || !strcmp(release->source, "link") || !strcmp(release->source, "personal") ||
+             provider_browser_source(release->source));
+ #else
+     return provider_url_supported(release);
+diff --git a/backend/sources.c b/backend/sources.c
+--- a/backend/sources.c
++++ b/backend/sources.c
+@@ -22,6 +22,8 @@
+         return true;
+     /* A link the user pasted is not a catalogue source. */
+     if (!strcmp(r->source, "link"))
++        return true;
++    if (!strcmp(r->source, "personal") && !strncmp(r->id, "personal-", 9))
+         return true;
+     return orbit.sources.notice_version == ORBIT_SOURCE_NOTICE_VERSION &&
+            orbit.sources.acknowledged_at > 0 && (orbit.sources.enabled & source_flag(r->source));
+diff --git a/backend/transfer.c b/backend/transfer.c
+--- a/backend/transfer.c
++++ b/backend/transfer.c
+@@ -73,7 +73,9 @@
+ /* Fresh TorBox links asked for, the first included, before its server counts as unreachable. */
+ #define TORBOX_SERVER_TRIES 3
+ static bool torbox(const Transfer *t) { return !strcmp(t->job->delivery, "torbox"); }
+-static bool pasted_link(const Transfer *t) { return !torbox(t) && !strcmp(t->release->source, "link"); }
++static bool pasted_link(const Transfer *t) {
++    return !torbox(t) && (!strcmp(t->release->source, "link") || !strcmp(t->release->source, "personal"));
++}
+ static bool guarded(const Transfer *t) { return torbox(t) || pasted_link(t) || provider_browser_source(t->release->source); }
+ static bool address_allowed(const Transfer *t, const char *url) {
+     /* A pasted link may lead to any https host; the socket guard still refuses
+diff --git a/src/CatalogueUpdates.tsx b/src/CatalogueUpdates.tsx
+--- a/src/CatalogueUpdates.tsx
++++ b/src/CatalogueUpdates.tsx
+@@ -8,6 +8,12 @@
+   revision: number;
+   gameCount: number;
+   checkedAt: number;
++  updatedAt?: number;
++  activeCatalogue?: "bundled" | "saved" | "downloaded";
++  activeUrl?: string;
++  lastResult?: "not-checked" | "current" | "updated" | "failed";
++  customEntries?: number;
++  httpStatus?: number;
+   checkAfter: number;
+   error: string;
+   sourceUrl?: string;
+@@ -94,6 +100,28 @@
+             : ""}
+         </p>
+       )}
++      {status?.activeCatalogue && (
++        <dl className="update-versions">
++          <div>
++            <dt>{t("Catalogue in use")}</dt>
++            <dd>{status.activeCatalogue === "downloaded" ? t("Downloaded feed") :
++              status.activeCatalogue === "saved" ? t("Saved feed loaded at startup") : t("Bundled with Orbit")}</dd>
++          </div>
++          <div>
++            <dt>{t("Last refresh result")}</dt>
++            <dd>{status.lastResult === "updated" ? t("New revision applied") :
++              status.lastResult === "current" ? t("Feed checked. Existing revision already matches.") :
++              status.lastResult === "failed" ? t("Refresh failed. Previous catalogue kept.") : t("Waiting for first check")}</dd>
++          </div>
++          {!!status.httpStatus && <div><dt>HTTP</dt><dd>{status.httpStatus}</dd></div>}
++          {!!status.customEntries && <div><dt>{t("Custom releases")}</dt><dd>{status.customEntries}</dd></div>}
++          {!!status.updatedAt && status.activeCatalogue === "downloaded" && (
++            <div><dt>{t("Applied at")}</dt><dd>{formatDate(new Date(status.updatedAt * 1000),
++              { dateStyle: "short", timeStyle: "short" })}</dd></div>
++          )}
++        </dl>
++      )}
++      {status?.activeUrl && <p className="download-location"><code>{status.activeUrl}</code></p>}
+       <div className="dialog-actions">
+         <button
+           disabled={!status?.available || status.busy || sending || wait > 0}
+diff --git a/src/CustomCatalogue.tsx b/src/CustomCatalogue.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/CustomCatalogue.tsx
+@@ -0,0 +1,248 @@
++import { useEffect, useState } from "react";
++import { api } from "./api";
++import { useDebrid } from "./Debrid";
++import { t } from "./i18n";
++import { bytes } from "./types";
++
++type Entry = {
++  id: string;
++  title: string;
++  titleId: string;
++  url: string;
++  filename: string;
++  sizeBytes: number;
++  format: string;
++  sourceId: string;
++  cover?: string;
++  description?: string;
++  pageUrl?: string;
++  version?: string;
++  sha256?: string;
++  compression?: string;
++  extractedBytes?: number;
++  archiveContents?: string;
++};
++type Catalogue = { schemaVersion: 1; generation: number; entries: Entry[] };
++const endpoint = "/catalog/personal";
++const empty: Entry = { id: "", title: "", titleId: "", url: "", filename: "", sizeBytes: 0,
++  sourceId: "personal", format: "FPKG" };
++const providers: Record<string, string> = {
++  personal: "Direct HTTPS", vikingfile: "VikingFile", archive: "Archive.org",
++  akirabox: "AkiraBox", datanodes: "DataNodes", "1fichier": "1fichier",
++};
++
++function guessProvider(address: string) {
++  try {
++    const host = new URL(address).hostname.toLowerCase();
++    if (["vikingfile.com", "vik1ngf1le.online", "vik1ngfile.site"].includes(host)) return "vikingfile";
++    if (host === "archive.org") return "archive";
++    if (host === "akirabox.com" || host === "akirabox.to") return "akirabox";
++    if (host === "datanodes.to") return "datanodes";
++    if (host === "1fichier.com") return "1fichier";
++  } catch { /* Keep the direct option while a URL is being typed. */ }
++  return "personal";
++}
++
++function readMetadata(html: string, url: string) {
++  // Template contents are inert. Only read text/attributes and never attach nodes to the page.
++  const template = document.createElement("template");
++  template.innerHTML = html;
++  const meta = (...names: string[]) =>
++    Array.from(template.content.querySelectorAll("meta")).find((node) =>
++      names.includes(node.getAttribute("property") || node.name))?.content.trim() || "";
++  let cover = "";
++  try {
++    const value = meta("og:image", "twitter:image");
++    if (value) {
++      const image = new URL(value, url);
++      if (image.protocol === "https:" && !image.username && !image.password) cover = image.href;
++    }
++  } catch { /* Metadata from some pages is incomplete. */ }
++  return {
++    title: (meta("og:title", "twitter:title") || template.content.querySelector("title")?.textContent?.trim() || "").slice(0, 127),
++    description: meta("og:description", "description", "twitter:description").slice(0, 1700),
++    cover: cover.slice(0, 2000),
++  };
++}
++
++function entryId() {
++  const data = crypto.getRandomValues(new Uint8Array(7));
++  return "personal-" + Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
++}
++
++export function CustomCatalogue() {
++  const [saved, setSaved] = useState<Catalogue | null>(null);
++  const [draft, setDraft] = useState<Entry | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const [notice, setNotice] = useState("");
++  const { status } = useDebrid();
++  const load = async () => {
++    try { setSaved(await api<Catalogue>(endpoint)); setError(""); }
++    catch (e) { setError((e as Error).message); }
++  };
++  useEffect(() => { void load(); }, []);
++
++  function change<K extends keyof Entry>(key: K, value: Entry[K]) {
++    setDraft((current) => current && { ...current, [key]: value });
++  }
++
++  async function preview() {
++    if (!draft?.pageUrl) return;
++    setBusy(true);
++    setError("");
++    setNotice("");
++    try {
++      const result = await api<{ html: string; url: string }>("/catalog/preview", { url: draft.pageUrl });
++      const metadata = readMetadata(result.html, result.url);
++      setDraft((current) => current && { ...current,
++        title: current.title || metadata.title, cover: current.cover || metadata.cover,
++        description: current.description || metadata.description });
++      setNotice(metadata.title || metadata.cover || metadata.description ?
++        t("Page metadata filled in. Review the fields before saving.") :
++        t("This page has no readable metadata. Enter the fields manually."));
++    } catch (e) { setError((e as Error).message); }
++    finally { setBusy(false); }
++  }
++
++  async function persist(entries: Entry[]) {
++    if (!saved) return;
++    setBusy(true);
++    setError("");
++    setNotice("");
++    try {
++      setSaved(await api<Catalogue>(endpoint, { ...saved, entries }));
++      setDraft(null);
++      setNotice(t("Custom catalogue saved."));
++    } catch (e) { setError((e as Error).message); }
++    finally { setBusy(false); }
++  }
++
++  function saveEntry() {
++    if (!saved || !draft) return;
++    const extension = draft.filename.match(/\.(zip|7z|rar)$/i)?.[1]?.toLowerCase();
++    const { compression: oldCompression, archiveContents, extractedBytes, ...fields } = draft;
++    const item = { ...fields, id: draft.id || entryId(), title: draft.title.trim(),
++      titleId: draft.titleId.trim().toUpperCase(), url: draft.url.trim(), filename: draft.filename.trim(),
++      ...(extension ? { compression: oldCompression === "rar" && extension === "7z" ? "rar" : extension,
++        ...(draft.format === "Unknown" ? { archiveContents: archiveContents || "unverified" } : { extractedBytes }) } : {}) };
++    const entries = draft.id ? saved.entries.map((row) => row.id === item.id ? item : row) : [...saved.entries, item];
++    void persist(entries);
++  }
++
++  function exportCatalogue() {
++    if (!saved) return;
++    const blob = new Blob([JSON.stringify({ schemaVersion: 1, entries: saved.entries }, null, 2) + "\n"], { type: "application/json" });
++    const url = URL.createObjectURL(blob);
++    const link = document.createElement("a");
++    link.href = url;
++    link.download = "orbit-custom-catalogue.json";
++    link.click();
++    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
++  }
++
++  async function importCatalogue(file: File) {
++    if (!saved || file.size > 128 * 1024) {
++      setError(t("Choose a custom catalogue JSON file under 128 KiB."));
++      return;
++    }
++    try {
++      const value = JSON.parse(await file.text());
++      if (value?.schemaVersion !== 1 || !Array.isArray(value.entries) || value.entries.length > 32)
++        throw new Error(t("Choose a custom catalogue JSON file using schema version 1."));
++      if (!window.confirm(t("Replace all custom entries with this file?"))) return;
++      await persist(value.entries);
++    } catch (e) { setError((e as Error).message); }
++  }
++
++  const host = status?.hosts.find((candidate) => candidate.sourceId === draft?.sourceId);
++  const archive = draft && /\.(zip|7z|rar)$/i.test(draft.filename);
++  return <section className="updates-panel" aria-labelledby="custom-catalogue-title">
++    <h2 id="custom-catalogue-title">{t("Custom catalogue")}</h2>
++    <p>{t("Add download options to your shared Orbit catalogue. A game page can fill in its title, description and cover.")}</p>
++    {error && <p className="form-error" role="alert">{error}</p>}
++    {notice && <p className="notice" role="status">{notice}</p>}
++    <div className="dialog-actions">
++      <button type="button" disabled={busy || !saved || saved.entries.length >= 32}
++        onClick={() => { setNotice(""); setDraft({ ...empty }); }}>{t("Add release")}</button>
++      <button type="button" disabled={busy} onClick={() => void load()}>{t("Reload custom catalogue")}</button>
++      <button type="button" disabled={!saved} onClick={exportCatalogue}>{t("Export JSON")}</button>
++    </div>
++    <label className="field">{t("Import custom catalogue JSON")}
++      <input type="file" accept=".json,application/json" disabled={busy || !saved} onChange={(event) => {
++        const file = event.target.files?.[0];
++        event.target.value = "";
++        if (file) void importCatalogue(file);
++      }} />
++    </label>
++    {saved?.entries.length ? <ul className="diagnostic-events">{saved.entries.map((entry) => {
++      const available = status?.hosts.some((item) => item.sourceId === entry.sourceId && item.available);
++      return <li key={entry.id}>
++        <strong>{entry.title} · {entry.format}</strong>
++        <span>{entry.titleId} · {providers[entry.sourceId] || entry.sourceId}{available ? " · TorBox available" : ""}</span>
++        <div className="dialog-actions">
++          <button type="button" disabled={busy} onClick={() => setDraft({ ...entry })}>{t("Edit")}</button>
++          <button type="button" disabled={busy} onClick={() => {
++            if (window.confirm(t("Remove this custom release?")))
++              void persist(saved.entries.filter((item) => item.id !== entry.id));
++          }}>{t("Remove")}</button>
++        </div>
++      </li>;
++    })}</ul> : saved && <p className="muted">{t("No custom releases yet.")}</p>}
++    {draft && <form onSubmit={(event) => { event.preventDefault(); saveEntry(); }}>
++      <h3>{draft.id ? t("Edit release") : t("Add release")}</h3>
++      <label className="field">{t("Game page URL (optional)")}
++        <input type="url" maxLength={2047} value={draft.pageUrl || ""} onChange={(e) => change("pageUrl", e.target.value)} />
++      </label>
++      <button type="button" disabled={busy || !draft.pageUrl} onClick={() => void preview()}>{t("Read page metadata")}</button>
++      <label className="field">{t("Game title")}
++        <input required maxLength={127} value={draft.title} onChange={(e) => change("title", e.target.value)} />
++      </label>
++      <label className="field">{t("Title ID")}
++        <input required pattern="(PPSA|CUSA)[0-9]{5}" maxLength={9}
++          value={draft.titleId} onChange={(e) => change("titleId", e.target.value.toUpperCase())} />
++      </label>
++      <label className="field">{t("Download URL")}
++        <input type="url" required maxLength={2047} value={draft.url} onChange={(e) =>
++          setDraft({ ...draft, url: e.target.value, sourceId: guessProvider(e.target.value) })} />
++      </label>
++      <label className="field">{t("Download host")}
++        <select value={draft.sourceId} onChange={(e) => change("sourceId", e.target.value)}>
++          {Object.entries(providers).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
++        </select>
++      </label>
++      {host && <p className="fine">{host.available ? t("TorBox available for this host") : t("TorBox unavailable for this host")}
++        {host.maxFileSize > 0 && ` · ${t("Reported limit")} ${bytes(host.maxFileSize)}`}</p>}
++      <label className="field">{t("Exact filename")}
++        <input required maxLength={159} value={draft.filename} onChange={(e) => change("filename", e.target.value)} />
++      </label>
++      <label className="field">{t("File size in bytes")}
++        <input type="number" min={1} max={Number.MAX_SAFE_INTEGER} required value={draft.sizeBytes || ""}
++          onChange={(e) => change("sizeBytes", e.target.valueAsNumber)} />
++      </label>
++      <label className="field">{t("Format")}
++        <select value={draft.format} onChange={(e) => change("format", e.target.value)}>
++          {["FPKG", "PKG", "exFAT", "FFPFSC", "Game folder", "Unknown"].map((format) =>
++            <option key={format}>{format}</option>)}
++        </select>
++      </label>
++      {archive && draft.format !== "Unknown" && <label className="field">{t("Extracted size in bytes")}
++        <input type="number" min={1} max={Number.MAX_SAFE_INTEGER} required value={draft.extractedBytes || ""}
++          onChange={(e) => change("extractedBytes", e.target.valueAsNumber)} />
++      </label>}
++      <label className="field">{t("Cover image URL (optional)")}
++        <input type="url" maxLength={2047} value={draft.cover || ""} onChange={(e) => change("cover", e.target.value)} />
++      </label>
++      <label className="field">{t("Description (optional)")}
++        <textarea maxLength={1700} value={draft.description || ""} onChange={(e) => change("description", e.target.value)} />
++      </label>
++      <label className="field">{t("Version (optional)")}
++        <input maxLength={40} value={draft.version || ""} onChange={(e) => change("version", e.target.value)} />
++      </label>
++      <div className="dialog-actions">
++        <button type="submit" disabled={busy || !saved}>{t("Save release")}</button>
++        <button type="button" disabled={busy} onClick={() => setDraft(null)}>{t("Cancel")}</button>
++      </div>
++    </form>}
++  </section>;
++}
+diff --git a/src/Debrid.tsx b/src/Debrid.tsx
+--- a/src/Debrid.tsx
++++ b/src/Debrid.tsx
+@@ -1,6 +1,6 @@
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import { api } from "./api";
+-import { type Release } from "./types";
++import { bytes, type Release } from "./types";
+ import { t } from "./i18n";
+ import { rich } from "./Rich";
+ import { Icon } from "./components";
+@@ -170,10 +170,11 @@
+       {status?.connected && (
+         <>
+           <ul>
+-            {status.hosts.filter((host) => host.sourceId !== "1fichier").map((host) => (
++            {status.hosts.map((host) => (
+               <li key={host.sourceId}>
+                 {host.sourceId === "archive" ? "Archive.org" : host.sourceId === "vikingfile" ? "Vikingfile" : host.sourceId === "datanodes" ? "DataNodes" : host.sourceId}:{" "}
+                 {host.available ? t("Available") : t("Unavailable")}
++                {host.maxFileSize > 0 ? ` · ${t("Reported limit")} ${bytes(host.maxFileSize)}` : ""}
+               </li>
+             ))}
+           </ul>
+diff --git a/src/Details.tsx b/src/Details.tsx
+--- a/src/Details.tsx
++++ b/src/Details.tsx
+@@ -179,6 +179,8 @@
+   const delivery = always ? "torbox" : deliveryChoice || preferredDelivery(debrid.status, release);
+   const torbox = delivery === "torbox";
+   const canTorbox = torboxAvailable(debrid.status, release);
++  const torboxLimit = debrid.status?.hosts.find((host) => host.sourceId === release.sourceId)?.maxFileSize || 0;
++  const overTorboxLimit = canTorbox && torboxLimit > 0 && release.sizeBytes > torboxLimit;
+   const useBrowser = !!release.browserAvailable && !torbox;
+   // Get everything: this option with its DLC, on the drive Download uses.
+   const everything = useEverything({ game, release, delivery, drive, jobs, library, system, debrid: debrid.status, catalog });
+@@ -332,7 +334,9 @@
+   const methodLabel = torbox
+     ? "TorBox"
+     : t("{provider} directly", { provider: release.provider });
+-  const methodNote = always
++  const methodNote = overTorboxLimit
++    ? t("This file exceeds TorBox's reported limit ({size}) for this host.", { size: bytes(torboxLimit) })
++    : always
+     ? t("Always use TorBox is on. Turn it off in TorBox settings to use the original source.")
+     : torbox
+     ? canTorbox
+@@ -457,7 +461,9 @@
+             <span>
+               <small>{t("Download using")}</small>
+               <strong>{methodLabel}</strong>
+-              {!torbox && canTorbox && <small>{t("TorBox available")}</small>}
++              {release.catalogueOrigin && <small>{t("Catalogue source")} · {release.catalogueOrigin}</small>}
++              {overTorboxLimit ? <small>{methodNote}</small> :
++                !torbox && canTorbox && <small>{t("TorBox available")}</small>}
+             </span>
+             <Icon name="chevron" />
+           </button>
+diff --git a/src/Diagnostics.tsx b/src/Diagnostics.tsx
+--- a/src/Diagnostics.tsx
++++ b/src/Diagnostics.tsx
+@@ -1,4 +1,4 @@
+-import { useRef, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { api } from "./api";
+ import { bytes } from "./types";
+ import { formatDate, language, t } from "./i18n";
+@@ -30,7 +30,7 @@
+ };
+ // Event phases, statuses and reasons stay in English: they are codes for support.
+ const readable = (text: string) => text.replace(/-/g, " ");
+-export function Diagnostics() {
++export function Diagnostics({ logs = false }: { logs?: boolean }) {
+   const [report, setReport] = useState<Report | null>(null);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+@@ -38,6 +38,7 @@
+   const [showText, setShowText] = useState(false);
+   const [saving, setSaving] = useState(false);
+   const [saved, setSaved] = useState("");
++  const [failuresOnly, setFailuresOnly] = useState(false);
+   const text = useRef<HTMLTextAreaElement>(null);
+   async function load() {
+     setBusy(true);
+@@ -51,6 +52,10 @@
+       setBusy(false);
+     }
+   }
++  useEffect(() => {
++    if (!logs) return;
++    void load();
++  }, [logs]);
+   // As the TV app saves it: a report file on a PS5 drive, to attach to a bug report.
+   async function save() {
+     setSaving(true);
+@@ -87,7 +92,7 @@
+   const failures = report?.downloads.filter((d) => d.reason !== "none") || [];
+   return (
+     <section className="diagnostics-panel" aria-labelledby="diagnostics-title">
+-      <h2 id="diagnostics-title">{t("Diagnostics")}</h2>
++      <h2 id="diagnostics-title">{logs ? t("Logs") : t("Diagnostics")}</h2>
+       <p>
+         {t(
+           "Check Orbit’s status and recent download events. Reports exclude pairing codes, access tokens, download links, game names and file paths. Nothing is sent automatically.",
+@@ -168,6 +173,9 @@
+             <p className="muted">{t("No errors in the current queue.")}</p>
+           )}
+           <h3>{t("Recent events")}</h3>
++          {logs && <label className="field">
++            <span><input type="checkbox" checked={failuresOnly} onChange={(e) => setFailuresOnly(e.target.checked)} /> {t("Errors only")}</span>
++          </label>}
+           <p className="fine">
+             {t(
+               "This session only. The copied report includes up to 64 events.",
+@@ -175,7 +183,9 @@
+           </p>
+           <ul className="diagnostic-events">
+             {report.events
+-              .slice(-8)
++              .filter((event) => !failuresOnly || event.status === "error" || event.curlCode ||
++                event.httpStatus >= 400 || (event.reason && event.reason !== "none"))
++              .slice(logs ? -64 : -8)
+               .reverse()
+               .map((e, i) => (
+                 <li key={`${e.at}-${i}`}>
+diff --git a/src/interfaces/SettingsPage.tsx b/src/interfaces/SettingsPage.tsx
+--- a/src/interfaces/SettingsPage.tsx
++++ b/src/interfaces/SettingsPage.tsx
+@@ -8,6 +8,7 @@
+ import { Appearance } from "./Appearance";
+ import { LanguageSetting } from "../LanguageSetting";
+ import { CatalogueUpdates } from "../CatalogueUpdates";
++import { CustomCatalogue } from "../CustomCatalogue";
+ import { Updates } from "../Updates";
+ import { TvApp } from "../TvApp";
+ import { Debrid } from "../Debrid";
+@@ -34,7 +35,9 @@
+   | "payload"
+   | "autostart"
+   | "support"
+-  | "diagnostics";
++  | "diagnostics"
++  | "custom-catalogue"
++  | "logs";
+ 
+ export const settingsGroups: { label: string; sections: { id: SettingsSection; label: string; glyph: GlyphName }[] }[] = [
+   { label: /* i18n */ "Settings", sections: [
+@@ -45,8 +48,10 @@
+     { id: "appearance", label: /* i18n */ "Appearance", glyph: "palette" },
+     { id: "notifications", label: /* i18n */ "Notifications", glyph: "bell" },
+     { id: "catalogue", label: /* i18n */ "Game catalogue", glyph: "refresh" },
++    { id: "custom-catalogue", label: /* i18n */ "Custom catalogue", glyph: "refresh" },
+     { id: "updates", label: /* i18n */ "Updates & startup", glyph: "update" },
+     { id: "diagnostics", label: /* i18n */ "Diagnostics & about", glyph: "bug" },
++    { id: "logs", label: /* i18n */ "Logs", glyph: "bug" },
+     { id: "support", label: /* i18n */ "Support Orbit", glyph: "heart" },
+   ] },
+ ];
+@@ -144,8 +149,10 @@
+     notifications,
+     pair: <>{pairing}<div data-setting="zero">{zero}</div></>,
+     catalogue: <CatalogueUpdates />,
++    "custom-catalogue": <CustomCatalogue />,
+     updates: updatePanels,
+     diagnostics: <><dl className="update-versions"><div><dt>{t("Download service")}</dt><dd>{system?.version || t("Unknown")}</dd></div></dl><Diagnostics /></>,
++    logs: <Diagnostics logs />,
+     support: <SupportPanel />,
+   };
+   return (
+diff --git a/src/types.ts b/src/types.ts
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -27,6 +27,7 @@
+   sizeBytes: number;
+   provider: string;
+   sourceId: SourceId;
++  catalogueOrigin?: string;
+   format: "FFPFSC" | "exFAT" | "FPKG" | "PKG" | "Game folder" | "Unknown";
+   // Optional display subtype; retain the v8 format and archive inspection state.
+   contentFormat?: "LZ4";
+@@ -95,7 +96,7 @@
+   insights?: import("./insights").GameInsights;
+   releases: Release[];
+ }
+-export type SourceId = "vikingfile" | "archive" | "akirabox" | "datanodes" | "1fichier";
++export type SourceId = "vikingfile" | "archive" | "akirabox" | "datanodes" | "1fichier" | "personal";
+ export interface SourceSettings {
+   enabled: SourceId[];
+   acknowledged: boolean;
+@@ -305,6 +306,8 @@
+ }
+ export interface System {
+   catalogueRevision: number;
++  catalogueGeneration?: number;
++  instanceId?: string;
+   name: string;
+   version: string;
+   platform: "desktop" | "ps5" | "fixture";
+diff --git a/src/useOrbit.ts b/src/useOrbit.ts
+--- a/src/useOrbit.ts
++++ b/src/useOrbit.ts
+@@ -50,7 +50,9 @@
+         if (!alive.current) return;
+         const key = JSON.stringify([
+           sys.version,
++          sys.instanceId,
+           sys.catalogueRevision,
++          sys.catalogueGeneration,
+           sourceSettings.noticeVersion,
+           sourceSettings.acknowledged,
+           sourceSettings.enabled,

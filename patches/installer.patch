@@ -905,22 +905,25 @@ diff --git a/backend/package_platform.c b/backend/package_platform.c
      code = install_package(&meta, &info, &playgo);
      if (code) {
          snprintf(error, cap, "The PS5 could not install this package (0x%08x). Check free space, package compatibility and your jailbreak. The downloaded file was kept.", (unsigned)code);
-@@ -87,6 +91,33 @@
+@@ -87,6 +91,36 @@
  #else
  /* No installation emulation in normal desktop builds. Test-only deterministic
   * service responses exercise the real receipt/API/worker without a console. */
 +#ifdef ORBIT_TEST
 +#include <curl/curl.h>
++typedef struct { unsigned char magic[4]; size_t used; } TestProbe;
 +static size_t test_bytes(char *data, size_t width, size_t count, void *out) {
++    TestProbe *probe = out;
 +    size_t bytes = width * count;
-+    if (bytes > 4) return 0;
-+    memcpy(out,data,bytes);
++    if (bytes > sizeof probe->magic - probe->used) return 0;
++    memcpy(probe->magic + probe->used,data,bytes);
++    probe->used+=bytes;
 +    return bytes;
 +}
 +static int test_reader(const char *url) {
 +    CURL *curl = curl_easy_init();
 +    if (!curl) return -1;
-+    unsigned char magic[4]={0};
++    TestProbe probe={0};
 +    long status=0;
 +    curl_easy_setopt(curl,CURLOPT_URL,url);
 +    curl_easy_setopt(curl,CURLOPT_PROXY,"");
@@ -928,18 +931,18 @@ diff --git a/backend/package_platform.c b/backend/package_platform.c
 +    curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
 +    curl_easy_setopt(curl,CURLOPT_TIMEOUT,4L);
 +    curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,test_bytes);
-+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,magic);
++    curl_easy_setopt(curl,CURLOPT_WRITEDATA,&probe);
 +    CURLcode result=curl_easy_perform(curl);
 +    curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
 +    curl_easy_cleanup(curl);
-+    return result==CURLE_OK && status==206 &&
-+        (!memcmp(magic,"\x7f" "FIH",4) || !memcmp(magic,"\x7f" "CNT",4)) ? 0 : -1;
++    return result==CURLE_OK && status==206 && probe.used==4 &&
++        (!memcmp(probe.magic,"\x7f" "FIH",4) || !memcmp(probe.magic,"\x7f" "CNT",4)) ? 0 : -1;
 +}
 +#endif
  bool package_platform_available(void) {
  #ifdef ORBIT_TEST
      return getenv("ORBIT_TEST_PACKAGE_INSTALL") != NULL;
-@@ -99,6 +130,14 @@
+@@ -99,6 +133,14 @@
      (void)path; (void)name;
  #ifdef ORBIT_TEST
      const char *mode = getenv("ORBIT_TEST_PACKAGE_INSTALL");
@@ -1027,16 +1030,17 @@ diff --git a/backend/packages.c b/backend/packages.c
                  text(p, "message", "Orbit restarted. Check installation status before trying again.");
              }
          }
-@@ -445,7 +487,7 @@
+@@ -445,7 +487,8 @@
      cJSON *out = cJSON_AddArrayToObject(r, "krakenTargets"), *p;
      text(r, "kraken", "none"); text(r, "krakenMessage", ""); text(r, "krakenError", "");
      /* Kraken Mount adds games; a DLC's packages are installed as usual. */
 -    if (*json_text(r, "addonId") || !kraken_scan_folder(json_text(r, "root"), folder_of(r))) return;
-+    if (yes(r,"explicitPackage") || *json_text(r, "addonId") || !kraken_scan_folder(json_text(r, "root"), folder_of(r))) return;
++    if (yes(r,"explicitPackage") || (yes(r,"autoInstall") && extension(json_text(r,"output"),".fpkg")) ||
++        *json_text(r, "addonId") || !kraken_scan_folder(json_text(r, "root"), folder_of(r))) return;
      cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages")) {
          if (strchr(json_text(p, "filename"), '/') || strcmp(json_text(p, "platform"), "ps5")) continue;
          cJSON *t = cJSON_CreateObject();
-@@ -558,7 +600,13 @@
+@@ -558,7 +601,13 @@
      cJSON *list = cJSON_AddArrayToObject(out, "packages"), *p;
      cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages")) {
          cJSON *item = cJSON_CreateObject();
@@ -1051,7 +1055,7 @@ diff --git a/backend/packages.c b/backend/packages.c
          for (size_t i = 0; i < sizeof names / sizeof *names; i++) text(item, names[i], json_text(p, names[i]));
          number(item, "received", (double)json_int(p, "received")); number(item, "total", (double)json_int(p, "total"));
          cJSON_AddItemToArray(list, item);
-@@ -588,6 +636,7 @@
+@@ -588,6 +637,7 @@
      pthread_mutex_unlock(&lock); return out;
  }
  static bool any_active(void) {
@@ -1059,7 +1063,7 @@ diff --git a/backend/packages.c b/backend/packages.c
      cJSON *r, *p; cJSON_ArrayForEach(r, receipts) cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packages"))
          if (!strcmp(json_text(p, "state"), "queued") || !strcmp(json_text(p, "state"), "installing")) return true;
      return false;
-@@ -683,6 +732,7 @@
+@@ -683,6 +733,7 @@
      else if (!strcmp(action, "check")) {
          if (!*json_text(p, "contentId")) { code = 409; copy_text(error, cap, "Check the PS5 home screen. The console did not provide an installation ID; Orbit will not submit it twice."); }
          else if (strcmp(json_text(p, "state"), "unconfirmed")) { code = 409; copy_text(error, cap, "This installation is not awaiting a status check."); }
@@ -1067,7 +1071,7 @@ diff --git a/backend/packages.c b/backend/packages.c
          else { text(p, "state", "installing"); number(p, "pollErrors", 0); }
      } else if (strcmp(action, "install")) { code = 400; copy_text(error, cap, "Unknown installation action."); }
      else if (!package_platform_available()) { code = 409; copy_text(error, cap, "Package installation is available on a PS5 running the matching Orbit ELF."); }
-@@ -785,6 +835,10 @@
+@@ -785,6 +836,10 @@
          text(r, "shadowMount", "none");
          cJSON_AddItemToArray(receipts, r); dirty = true; added = true;
      }
@@ -1078,7 +1082,7 @@ diff --git a/backend/packages.c b/backend/packages.c
      if (code == 202) {
          if (persist()) {
              if (before) { cJSON_ReplaceItemViaPointer(receipts, r, before); before = NULL; }
-@@ -870,36 +924,118 @@
+@@ -870,36 +925,118 @@
      package_result(rid, pid, rc ? "error" : *cid ? "installing" : "unconfirmed",
          rc ? error : *cid ? "Installing from your computer. Keep Orbit Zero open." : "The PS5 accepted this package but did not provide progress. Check the PS5 Downloads screen.", *cid ? cid : NULL, NULL);
  }
@@ -1219,7 +1223,7 @@ diff --git a/backend/packages.c b/backend/packages.c
  }
  static bool delete_installed(const cJSON *r, const cJSON *p) {
      char leaf[256]; struct stat st;
-@@ -928,9 +1064,25 @@
+@@ -928,9 +1065,25 @@
          state = "installed"; message = "Installed on PS5. The downloaded package was kept.";
          pthread_mutex_lock(&orbit.mutex); bool remove = orbit.delete_packages && !yes(r, "stream"); pthread_mutex_unlock(&orbit.mutex);
          if (yes(r, "stream")) message = "Installed on PS5. Your computer copy was kept.";
@@ -1245,7 +1249,7 @@ diff --git a/backend/packages.c b/backend/packages.c
      }
      if (!rc) { pthread_mutex_lock(&lock); cJSON *live = find_package(find(json_text(r, "id")), json_text(p, "id")); if (live) number(live, "pollErrors", 0); pthread_mutex_unlock(&lock); }
      package_result(json_text(r, "id"), json_text(p, "id"), state, message, NULL, rc ? NULL : &progress);
-@@ -1114,6 +1266,7 @@
+@@ -1114,6 +1267,7 @@
      (void)unused;
      unsigned cursor = 0;
      while (true) {
@@ -1253,7 +1257,7 @@ diff --git a/backend/packages.c b/backend/packages.c
          prune_download_history();
          advance_chains();
          pthread_mutex_lock(&lock);
-@@ -1121,12 +1274,22 @@
+@@ -1121,12 +1275,22 @@
          cJSON *record = NULL, *package = NULL, *r, *p; const char *action = "";
          unsigned count = (unsigned)cJSON_GetArraySize(receipts);
          r = count ? cJSON_GetArrayItem(receipts, (int)(cursor % count)) : NULL;
@@ -1279,7 +1283,7 @@ diff --git a/backend/packages.c b/backend/packages.c
                  }
              }
              if (record) break;
-@@ -1140,7 +1303,7 @@
+@@ -1140,7 +1304,7 @@
          cJSON *copy = record ? cJSON_Duplicate(record, true) : NULL;
          cJSON *copy_package = package ? cJSON_Duplicate(package, true) : NULL;
          pthread_mutex_unlock(&lock);
@@ -1288,7 +1292,7 @@ diff --git a/backend/packages.c b/backend/packages.c
              if (!strcmp(action, "inspect")) {
                  inspect(copy);
                  pthread_mutex_lock(&lock); cJSON *live = find(json_text(copy, "id"));
-@@ -1188,6 +1351,7 @@
+@@ -1188,6 +1352,7 @@
          if (!stopping) { struct timespec deadline = {.tv_sec = time(NULL) + 1}; pthread_cond_timedwait(&changed, &lock, &deadline); }
          pthread_mutex_unlock(&lock);
      }

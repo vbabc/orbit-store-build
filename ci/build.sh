@@ -42,7 +42,7 @@ bash "$root/ci/prepare-source.sh"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" "$installer_patch" "$root/patches/usb-auto.patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" "$installer_patch" "$root/patches/usb-auto.patch" "$root/patches/catalogue-capacity.patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -61,6 +61,7 @@ manifest["personalCataloguePatchSha256"] = hashlib.sha256(Path(sys.argv[8]).read
 manifest["servicesPatchSha256"] = hashlib.sha256(Path(sys.argv[9]).read_bytes()).hexdigest()
 manifest["installerPatchSha256"] = hashlib.sha256(Path(sys.argv[10]).read_bytes()).hexdigest()
 manifest["usbAutoPatchSha256"] = hashlib.sha256(Path(sys.argv[11]).read_bytes()).hexdigest()
+manifest["catalogueCapacityPatchSha256"] = hashlib.sha256(Path(sys.argv[12]).read_bytes()).hexdigest()
 manifest["installerTransportSource"] = "PS5UPLOAD-NOTICE.md"
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]
@@ -125,10 +126,11 @@ mkdir -- "$output"
 cp build/orbit_store.elf app/dist/PPSA99177.ffpkg app/dist/PPSA99177.zip \
    app/build/package-verification.json "$output/"
 cp catalog/catalog.enc "$output/catalogue-v8.enc"
+bash "$root/ci/package-exfat.sh" app/dist "$output"
 (cd "$source_inputs" && zip -q -r -0 "$output/$upstream-custom-source-bundle.zip" .)
 (
   cd "$output"
-  sha256sum orbit_store.elf PPSA99177.ffpkg PPSA99177.zip package-verification.json catalogue-v8.enc \
+  sha256sum orbit_store.elf PPSA99177.ffpkg PPSA99177.zip PPSA99177.exfat package-verification.json catalogue-v8.enc \
     "$upstream-custom-source-bundle.zip" > SHA256SUMS
   sha256sum --check SHA256SUMS
 )

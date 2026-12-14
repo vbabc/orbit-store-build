@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from addons import compile_addons
-from catalog import CATALOG, MAX_RELEASES, compile_catalog, read
+from catalog import CATALOG, compile_catalog, read
 from catalog_crypto import source_envelopes
 
 
@@ -34,8 +34,6 @@ def apply(path, revision=None):
     releases.extend(update["releases"])
     rows = compile_catalog(games, releases)
     addon_rows = compile_addons(games, releases, addons)
-    if len(rows) + len(addon_rows) > MAX_RELEASES:
-        raise ValueError("The combined catalogue exceeds the console capacity.")
 
     writes = source_envelopes(CATALOG, games, releases, rows, revision, addons, addon_rows)
     writes.append((revision_path, (json.dumps({"revision": revision}, indent=2) + "\n").encode()))

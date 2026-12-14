@@ -1,0 +1,555 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.14",
++  "version": "1.9.15",
+   "license": "GPL-3.0-or-later",
+   "private": true,
+   "type": "module",
+diff --git a/package-lock.json b/package-lock.json
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.14",
++  "version": "1.9.15",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "orbit-store-ps5-source",
+-      "version": "1.9.14",
++      "version": "1.9.15",
+       "dependencies": {
+         "react": "^19.1.0",
+         "react-dom": "^19.1.0"
+diff --git a/app/sce_sys/param.json b/app/sce_sys/param.json
+--- a/app/sce_sys/param.json
++++ b/app/sce_sys/param.json
+@@ -15,7 +15,7 @@
+   "conceptId": "99177",
+   "contentBadgeType": 1,
+   "contentId": "UP9000-PPSA99177_00-ORBITSTORETV0001",
+-  "contentVersion": "01.013.014",
++  "contentVersion": "01.013.015",
+   "downloadDataSize": 256,
+   "gameIntent": {
+     "permittedIntents": [
+diff --git a/backend/orbit.h b/backend/orbit.h
+--- a/backend/orbit.h
++++ b/backend/orbit.h
+@@ -11,16 +11,16 @@
+ #include <stdint.h>
+ #include <stdatomic.h>
+ #include <sys/types.h>
++#define ORBIT_PERSONAL_BYTES (1024u * 1024u)
+ #define ORBIT_MAX_JOBS 100
+ #define ORBIT_MAX_DOWNLOADS 8
+ #define ORBIT_DEFAULT_DOWNLOADS 1
+ #define ORBIT_MAX_STORAGE 17
+-#define ORBIT_MAX_RELEASES 8192
+ #define ORBIT_THREAD_STACK (1024 * 1024)
+ /* Connections per download: the setting's range (1–64), and its default. */
+ #define ORBIT_MAX_RANGES 64
+ #define ORBIT_DEFAULT_CONNECTIONS 8
+-#define ORBIT_VERSION "1.9.14"
++#define ORBIT_VERSION "1.9.15"
+ #define ORBIT_SOURCE_NOTICE_VERSION 1
+ #define ORBIT_SOURCE_ARCHIVE 1U
+ #define ORBIT_SOURCE_VIKINGFILE 2U
+@@ -127,7 +127,8 @@
+     SourceSettings sources;
+     Job jobs[ORBIT_MAX_JOBS];
+     size_t job_count;
+-    char favorites[ORBIT_MAX_RELEASES][64];
++    char (*favorites)[64];
++    size_t favorite_capacity;
+     size_t favorite_count;
+     cJSON *saved_filters; /* Browse's named filters (saved_filters.c); NULL for none */
+     char state_dir[512], desktop_storage[512], pair_code[7], tokens[16][65];
+@@ -301,6 +302,7 @@
+ bool storage_hold_conflict_locked(const Job *job);
+ bool storage_path_downloading_locked(const char *path);
+ int history_clear_locked(const cJSON *input, char *error, size_t cap);
++bool favorite_reserve_locked(void);
+ cJSON *favorites_json_locked(void);
+ int favorite_set_locked(const cJSON *input, char *error, size_t cap);
+ /* Browse's saved filters, shared by every app (docs/api.md#saved-filters). */
+diff --git a/backend/state.c b/backend/state.c
+--- a/backend/state.c
++++ b/backend/state.c
+@@ -15,17 +15,13 @@
+ #include <string.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+-/* Keep the large empty catalogue in BSS. Embedding it in the initialized Orbit
+- * object writes megabytes of zeroes into both the runtime and public ELF. */
+-static Release releases[ORBIT_MAX_RELEASES + 1];
+ /* The range splits older builds can read; a finished download is saved as one range. */
+ static bool legacy_ranges(const Job *j) {
+     unsigned n = j->range_count;
+     return n == 1 || n == 2 || n == 4 || n == 8;
+ }
+ static bool whole_range(const Job *j) { return !strcmp(j->status, "complete") && !legacy_ranges(j); }
+-Orbit orbit = {.releases = releases,
+-               .mutex = PTHREAD_MUTEX_INITIALIZER,
++Orbit orbit = {.mutex = PTHREAD_MUTEX_INITIALIZER,
+                .changed = PTHREAD_COND_INITIALIZER,
+                .port = ORBIT_HTTP_PORT,
+                .state_fd = -1,
+@@ -353,7 +349,7 @@
+     if (fd < 0)
+         return 0;
+     struct stat st;
+-    if (fstat(fd, &st) || st.st_size < 1 || st.st_size > 1024 * 1024) {
++    if (fstat(fd, &st) || st.st_size < 1 || st.st_size > 8 * 1024 * 1024) {
+         close(fd);
+         return -1;
+     }
+@@ -462,14 +458,13 @@
+     }
+     saved_filters_load_locked(cJSON_GetObjectItemCaseSensitive(o, "savedFilters"));
+     cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "favorites")) {
+-        if (!cJSON_IsString(x) || !*x->valuestring || strlen(x->valuestring) >= 64 ||
+-            orbit.favorite_count >= ORBIT_MAX_RELEASES)
++        if (!cJSON_IsString(x) || !*x->valuestring || strlen(x->valuestring) >= 64)
+             continue;
+         bool duplicate = false;
+         for (size_t i = 0; i < orbit.favorite_count; i++)
+             if (!strcmp(orbit.favorites[i], x->valuestring))
+                 duplicate = true;
+-        if (!duplicate)
++        if (!duplicate && favorite_reserve_locked())
+             copy_text(orbit.favorites[orbit.favorite_count++], 64, x->valuestring);
+     }
+     cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "jobs")) {
+diff --git a/backend/favorites.c b/backend/favorites.c
+--- a/backend/favorites.c
++++ b/backend/favorites.c
+@@ -1,5 +1,18 @@
+ #include "orbit.h"
+ #include <string.h>
++#include <stdlib.h>
++
++bool favorite_reserve_locked(void) {
++    if (orbit.favorite_count < orbit.favorite_capacity) return true;
++    if (orbit.favorite_capacity > SIZE_MAX / 2 / sizeof *orbit.favorites) return false;
++    size_t capacity = orbit.favorite_capacity ? 2 * orbit.favorite_capacity : 64;
++    void *next = realloc(orbit.favorites, capacity * sizeof *orbit.favorites);
++    if (!next) return false;
++    orbit.favorites = next;
++    orbit.favorite_capacity = capacity;
++    return true;
++}
++
+ cJSON *favorites_json_locked(void) {
+     cJSON *a = cJSON_CreateArray();
+     for (size_t i = 0; i < orbit.favorite_count; i++)
+@@ -33,9 +46,9 @@
+             copy_text(error, cap, "Game is not in this catalogue.");
+             return 404;
+         }
+-        if (orbit.favorite_count == ORBIT_MAX_RELEASES) {
+-            copy_text(error, cap, "Favourites are full.");
+-            return 409;
++        if (!favorite_reserve_locked()) {
++            copy_text(error, cap, "Insufficient memory to save this favourite.");
++            return 503;
+         }
+         copy_text(orbit.favorites[orbit.favorite_count++], 64, id);
+     } else {
+diff --git a/backend/catalog_crypto.h b/backend/catalog_crypto.h
+--- a/backend/catalog_crypto.h
++++ b/backend/catalog_crypto.h
+@@ -5,9 +5,10 @@
+ /* Scraping resistance only: the key is distributed with the application and
+  * corresponding source. This is not a signing key or an access-control boundary. */
+ #define CATALOG_SEAL_OVERHEAD 40u
+-#define CATALOG_SEAL_LIMIT (16u * 1024u * 1024u)
++/* Byte budget for untrusted feeds. Counts are sized from validated input. */
++#define CATALOG_SEAL_LIMIT (64u * 1024u * 1024u)
+ /* The repository's own games, releases and add-ons envelopes are read only by the
+- * catalogue tools, never by the console, so they may be larger than a feed. */
++ * catalogue tools, never by the console, with a separate input budget. */
+ #define CATALOG_SOURCE_LIMIT (64u * 1024u * 1024u)
+ #define CATALOG_PURPOSE_FEED 1u
+ #define CATALOG_PURPOSE_GAMES 2u
+diff --git a/app/src/orbit/api.cpp b/app/src/orbit/api.cpp
+--- a/app/src/orbit/api.cpp
++++ b/app/src/orbit/api.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ #include "orbit/api.hpp"
++#include "../../../backend/catalog_crypto.h"
+ #include "orbit/i18n.hpp"
+ #include <algorithm>
+ #include <cstdio>
+@@ -184,8 +185,8 @@
+ Result<std::vector<Release>> Client::catalog()
+ {
+     Result<std::vector<Release>> result;
+-    const http::Response response = zero_enabled_ ? zero_send("/api/native/catalogue","GET",{},16u<<20)
+-        : send("GET", "/api/v1/catalog", {}, 16u << 20);
++    const http::Response response = zero_enabled_ ? zero_send("/api/native/catalogue","GET",{},CATALOG_SEAL_LIMIT)
++        : send("GET", "/api/v1/catalog", {}, CATALOG_SEAL_LIMIT);
+     if (fail(response, &result))
+         return result;
+     json::Value value;
+@@ -199,8 +200,8 @@
+ Result<std::vector<Release>> Client::addons()
+ {
+     Result<std::vector<Release>> result;
+-    const http::Response response = zero_enabled_ ? zero_send("/api/native/addons","GET",{},16u<<20)
+-        : send("GET", "/api/v1/addons", {}, 16u << 20);
++    const http::Response response = zero_enabled_ ? zero_send("/api/native/addons","GET",{},CATALOG_SEAL_LIMIT)
++        : send("GET", "/api/v1/addons", {}, CATALOG_SEAL_LIMIT);
+     if (fail(response, &result))
+         return result;
+     json::Value value;
+diff --git a/tools/catalog_crypto.py b/tools/catalog_crypto.py
+--- a/tools/catalog_crypto.py
++++ b/tools/catalog_crypto.py
+@@ -19,7 +19,7 @@
+ FEED_VERSION = 8
+ # Feeds stay within what released consoles read; the repository's own source
+ # envelopes (games, releases, add-ons) are read only by these tools.
+-LIMIT, SOURCE_LIMIT, OVERHEAD = 16 * 1024 * 1024, 64 * 1024 * 1024, 40
++LIMIT, SOURCE_LIMIT, OVERHEAD = 64 * 1024 * 1024, 64 * 1024 * 1024, 40
+ 
+ 
+ def helper():
+diff --git a/tools/catalog.py b/tools/catalog.py
+--- a/tools/catalog.py
++++ b/tools/catalog.py
+@@ -18,8 +18,6 @@
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ CATALOG = ROOT / "catalog"
+-MAX_RELEASES = int(re.search(r"#define ORBIT_MAX_RELEASES (\d+)",
+-                            (ROOT / "backend/orbit.h").read_text())[1])
+ FORMAT_SUFFIXES = {'FFPFSC': '.ffpfsc', 'exFAT': '.exfat', 'FPKG': '.pkg', 'PKG': '.pkg'}
+ CONTENT_FORMATS = (*FORMAT_SUFFIXES, 'Game folder', 'Unknown')
+ # A compressed option keeps the format of the file(s) inside it in `format`.
+@@ -600,10 +598,10 @@
+ 
+ def compile_catalog(games, releases, *, _addon=False):
+     by_id = {g["id"]: g for g in games}
+-    if len(by_id) != len(games) or not 1 <= len(games) <= MAX_RELEASES:
+-        raise ValueError("Expected unique game identities within the console capacity")
+-    if not 1 <= len(releases) <= MAX_RELEASES:
+-        raise ValueError(f"Expected 1–{MAX_RELEASES} download options")
++    if len(by_id) != len(games) or not games:
++        raise ValueError("Expected nonempty, unique game identities")
++    if not releases:
++        raise ValueError("Expected at least one download option")
+     rows, seen, used, urls = [], set(), set(), set()
+     title_ids = {}
+     platforms = {}
+diff --git a/tools/addons.py b/tools/addons.py
+--- a/tools/addons.py
++++ b/tools/addons.py
+@@ -37,7 +37,7 @@
+ 
+ def compile_addons(games, base_releases, addons):
+     from catalog import compile_catalog, title_platform
+-    if not isinstance(addons, list) or len(addons) > 8192:
++    if not isinstance(addons, list):
+         raise ValueError('Expected an add-on entity list')
+     by_id = {g['id']: g for g in games}
+     base_tids = {}
+@@ -124,6 +124,4 @@
+             # Shared filename/range/provider validation remains identical to
+             # base games. Only accurately identified PS5 DLC may use plain PKG.
+             rows.extend(compile_catalog([display], [selected], _addon=True))
+-    if len(rows) + len(base_releases) > 8192:
+-        raise ValueError('Base-game and add-on options exceed the console capacity')
+     return rows
+diff --git a/backend/catalog.c b/backend/catalog.c
+--- a/backend/catalog.c
++++ b/backend/catalog.c
+@@ -32,8 +32,7 @@
+ #define SOURCE_TEMP "catalogue-source.tmp"
+ #define PERSONAL_FILE "catalogue-personal.enc"
+ #define PERSONAL_TEMP "catalogue-personal.tmp"
+-#define PERSONAL_LIMIT (128 * 1024)
+-#define PERSONAL_COUNT 32
++#define PERSONAL_LIMIT ORBIT_PERSONAL_BYTES
+ static cJSON *personal_rows, *base_rows; /* Protected by orbit.mutex. */
+ static struct {
+     pthread_cond_t changed;
+@@ -337,28 +336,90 @@
+     else copy_text(out, cap, r->title);
+ }
+ typedef char ReleaseId[sizeof ((Release *)0)->id];
+-static ReleaseId bundled_ids[ORBIT_MAX_RELEASES];
++static ReleaseId *bundled_ids;
+ static size_t bundled_count;
+ 
+ static int compare_ids(const void *a, const void *b) {
+     return strcmp(a, b);
+ }
+ const char *catalog_origin(const char *id) {
+-    if (!bsearch(id, bundled_ids, bundled_count, sizeof(ReleaseId), compare_ids)) return "Unknown";
++    if (!bundled_count || !bsearch(id, bundled_ids, bundled_count, sizeof(ReleaseId), compare_ids)) return "Unknown";
+     return !strncmp(id, "gfs-", 4) ? "GFS" : "Orbit";
+ }
+ 
+-static Release *parse_entries(cJSON *entries, size_t *count) {
+-    if (!cJSON_IsArray(entries) || cJSON_GetArraySize(entries) < 1 ||
+-        cJSON_GetArraySize(entries) > ORBIT_MAX_RELEASES)
+-        return NULL;
+-    size_t n = (size_t)cJSON_GetArraySize(entries);
++/* Validate a temporary index without reordering slots used by the TV and web views. */
++static int by_release_id(const void *a, const void *b) {
++    return strcmp((*(const Release *const *)a)->id, (*(const Release *const *)b)->id);
++}
++static int by_game_id(const void *a, const void *b) {
++    return strcmp((*(const Release *const *)a)->game_id, (*(const Release *const *)b)->game_id);
++}
++static int by_content_id(const void *a, const void *b) {
++    return strcmp((*(const Release *const *)a)->content_id, (*(const Release *const *)b)->content_id);
++}
++static bool relations_valid(const Release *rows, size_t n, size_t games) {
++    const Release **idx = calloc(n, sizeof *idx);
++    if (!idx) return false;
++    bool valid = false;
++    for (size_t i = 0; i < n; ++i) idx[i] = &rows[i];
++    qsort(idx, n, sizeof *idx, by_release_id);
++    for (size_t i = 1; i < n; ++i)
++        if (!strcmp(idx[i-1]->id, idx[i]->id)) goto done;
++    qsort(idx, n, sizeof *idx, by_game_id);
++    for (size_t i = 1; i < n; ++i) {
++        const Release *a = idx[i-1], *b = idx[i];
++        if (strcmp(a->game_id, b->game_id)) continue;
++        if (strcmp(a->platform, b->platform) || strcmp(a->addon_id, b->addon_id)) goto done;
++        if (*a->addon_id && (strcmp(a->base_game_id, b->base_game_id) ||
++            strcmp(a->base_title, b->base_title) || strcmp(a->title, b->title) ||
++            strcmp(a->addon_type, b->addon_type))) goto done;
++    }
++    for (size_t i = games; i < n; ++i) {
++        const Release *r = &rows[i];
++        size_t lo = 0, hi = n;
++        while (lo < hi) {
++            size_t mid = lo + (hi - lo) / 2;
++            if (strcmp(idx[mid]->game_id, r->base_game_id) < 0) lo = mid + 1;
++            else hi = mid;
++        }
++        bool found = false;
++        for (; lo < n && !strcmp(idx[lo]->game_id, r->base_game_id); ++lo)
++            if (!*idx[lo]->addon_id && !strcmp(idx[lo]->platform, r->platform) &&
++                !strcmp(idx[lo]->title, r->base_title)) { found = true; break; }
++        if (!found) goto done;
++    }
++    size_t extra = n - games;
++    for (size_t i = 0; i < extra; ++i) idx[i] = &rows[games+i];
++    qsort(idx, extra, sizeof *idx, by_content_id);
++    for (size_t i = 1; i < extra; ++i)
++        if (*idx[i]->content_id && !strcmp(idx[i-1]->content_id, idx[i]->content_id) &&
++            strcmp(idx[i-1]->addon_id, idx[i]->addon_id)) goto done;
++    valid = true;
++done:
++    free(idx);
++    return valid;
++}
++static Release *parse_feed_entries(cJSON *entries, cJSON *addons, size_t *count) {
++    if (!cJSON_IsArray(entries) || !cJSON_IsArray(addons)) return NULL;
++    size_t games = (size_t)cJSON_GetArraySize(entries), extra = (size_t)cJSON_GetArraySize(addons);
++    /* Reserve a diagnostic slot. Reject an oversized allocation before touching live state. */
++    if (!games || extra >= SIZE_MAX - games) return NULL;
++    size_t n = games + extra;
++    if (n + 1 > 4u * CATALOG_SEAL_LIMIT / sizeof(Release)) return NULL;
+     Release *releases = calloc(n + 1, sizeof *releases);
+     if (!releases)
+         return NULL;
+     cJSON *entry;
+     size_t i = 0;
+-    cJSON_ArrayForEach(entry, entries) {
++    cJSON *parts[] = {entries, addons};
++    for (size_t part = 0; part < 2; ++part) cJSON_ArrayForEach(entry, parts[part]) {
++        if (i >= n || (part == 1) != (*json_text(entry, "addonId") != 0)) goto invalid;
++        if (part == 1) {
++            const cJSON *contents = cJSON_GetObjectItemCaseSensitive(entry, "contents"), *item;
++            if (!cJSON_IsArray(contents) || !contents->child || cJSON_GetArraySize(contents) > 128) goto invalid;
++            cJSON_ArrayForEach(item, contents)
++                if (!cJSON_IsString(item) || !*item->valuestring || strlen(item->valuestring) >= 256) goto invalid;
++        }
+         char cover[2048], hero[2048];
+         bool personal = !strncmp(json_text(entry, "id"), "personal-", 9);
+         if (release_parse(entry, &releases[i], false) ||
+@@ -401,13 +462,9 @@
+             !text_field(entry, "artworkLayout", layout, sizeof layout, true) ||
+             (strcmp(layout, "wide") && strcmp(layout, "ambient")))
+             goto invalid;
+-        for (size_t j = 0; j < i; j++)
+-            if (!strcmp(releases[j].id, releases[i].id) ||
+-                (!strcmp(releases[j].game_id, releases[i].game_id) &&
+-                 strcmp(releases[j].platform, releases[i].platform)))
+-                goto invalid;
+         i++;
+     }
++    if (i != n || !relations_valid(releases, n, games)) goto invalid;
+     Release *test = &releases[n];
+     copy_text(test->id, sizeof test->id, "orbit-network-check");
+     copy_text(test->title, sizeof test->title, "Orbit connection test");
+@@ -421,49 +478,12 @@
+     free(releases);
+     return NULL;
+ }
+-static Release *parse_feed_entries(cJSON *entries, cJSON *addons, size_t *count) {
+-    if (!cJSON_IsArray(entries) || !cJSON_IsArray(addons) ||
+-        cJSON_GetArraySize(entries) + cJSON_GetArraySize(addons) > ORBIT_MAX_RELEASES) return NULL;
+-    cJSON *combined = cJSON_Duplicate(entries, true), *entry;
+-    if (!combined) return NULL;
+-    cJSON_ArrayForEach(entry, entries)
+-        if (*json_text(entry, "addonId")) { cJSON_Delete(combined); return NULL; }
+-    cJSON_ArrayForEach(entry, addons) {
+-        const char *aid = json_text(entry, "addonId"), *base = json_text(entry, "baseGameId");
+-        bool found = false;
+-        if (!*aid || strcmp(aid, json_text(entry, "gameId"))) goto invalid;
+-        cJSON *game;
+-        cJSON_ArrayForEach(game, entries) {
+-            if (!strcmp(json_text(game, "gameId"), aid)) goto invalid;
+-            if (!strcmp(json_text(game, "gameId"), base) &&
+-                !strcmp(json_text(game, "title"), json_text(entry, "baseGameTitle")) &&
+-                !strcmp(json_text(game, "platform"), json_text(entry, "platform"))) found = true;
+-        }
+-        const cJSON *contents = cJSON_GetObjectItemCaseSensitive(entry, "contents");
+-        if (!found || !cJSON_IsArray(contents) || cJSON_GetArraySize(contents) < 1 || cJSON_GetArraySize(contents) > 128) goto invalid;
+-        const cJSON *item;
+-        cJSON_ArrayForEach(item, contents)
+-            if (!cJSON_IsString(item) || !*item->valuestring || strlen(item->valuestring) >= 256) goto invalid;
+-        const cJSON *prior;
+-        cJSON_ArrayForEach(prior, combined) {
+-            const char *previous = json_text(prior, "addonId");
+-            if (!*previous) continue;
+-            if (!strcmp(previous, aid)) {
+-                const char *keys[] = {"baseGameId", "baseGameTitle", "title", "addonType"};
+-                for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++)
+-                    if (strcmp(json_text(prior, keys[k]), json_text(entry, keys[k]))) goto invalid;
+-            } else if (*json_text(entry, "contentId") &&
+-                       !strcmp(json_text(prior, "contentId"), json_text(entry, "contentId"))) goto invalid;
+-        }
+-        cJSON *copy = cJSON_Duplicate(entry, true);
+-        if (!copy || !cJSON_AddItemToArray(combined, copy)) { cJSON_Delete(copy); goto invalid; }
+-    }
+-    Release *result = parse_entries(combined, count);
+-    cJSON_Delete(combined);
+-    return result;
+-invalid:
+-    cJSON_Delete(combined);
+-    return NULL;
++/* Startup or orbit.mutex held. Jobs keep their own Release snapshots. */
++static void take_releases_locked(Release **next, size_t count) {
++    free(orbit.releases);
++    orbit.releases = *next;
++    orbit.release_count = count;
++    *next = NULL;
+ }
+ int catalog_init(void) {
+     unsigned char *plain = NULL;
+@@ -482,17 +502,17 @@
+     size_t count;
+     Release *releases = valid ? parse_feed_entries(entries, addons, &count) : NULL;
+     if (!releases) { cJSON_Delete(entries); cJSON_Delete(addons); return -1; }
++    bundled_ids = calloc(count, sizeof *bundled_ids);
++    if (!bundled_ids) { free(releases); cJSON_Delete(entries); cJSON_Delete(addons); return -1; }
+     orbit.catalog = entries;
+     orbit.addons = addons;
+     orbit.catalog_revision = catalog_revision;
+-    for (size_t i = 0; i < count && i < ORBIT_MAX_RELEASES; i++)
++    for (size_t i = 0; i < count; i++)
+         if (*releases[i].game_id) copy_text(bundled_ids[bundled_count++], sizeof(ReleaseId), releases[i].id);
+     qsort(bundled_ids, bundled_count, sizeof(ReleaseId), compare_ids);
+     digest_hex(catalog_data, sizeof catalog_data, refresh.digest);
+     refresh.feed_version = version;
+-    orbit.release_count = count;
+-    memcpy(orbit.releases, releases, count * sizeof *releases);
+-    free(releases);
++    take_releases_locked(&releases, count);
+     catalog_replaced_locked(); /* Startup: no other thread runs yet. */
+     return 0;
+ }
+@@ -547,7 +567,7 @@
+ static cJSON *personal_parse(const cJSON *doc) {
+     const cJSON *rows = cJSON_GetObjectItemCaseSensitive(doc, "entries");
+     if (!cJSON_IsObject(doc) || json_int(doc, "schemaVersion") != 1 ||
+-        !cJSON_IsArray(rows) || cJSON_GetArraySize(rows) > PERSONAL_COUNT) return NULL;
++        !cJSON_IsArray(rows)) return NULL;
+     cJSON *result = cJSON_CreateArray();
+     if (!result) return NULL;
+     const cJSON *entry;
+@@ -619,8 +639,7 @@
+         orbit.catalog = merged;
+         cJSON_Delete(personal_rows);
+         personal_rows = rows;
+-        memcpy(orbit.releases, releases, count * sizeof *releases);
+-        orbit.release_count = count;
++        take_releases_locked(&releases, count);
+         catalog_replaced_locked();
+     } else {
+         cJSON_Delete(merged);
+@@ -676,7 +695,7 @@
+ 
+ int catalog_save_personal(const cJSON *doc, char *error, size_t cap) {
+     cJSON *rows = personal_parse(doc);
+-    if (!rows) { copy_text(error, cap, "Invalid custom catalogue document. Use schemaVersion 1 and up to 32 entries."); return 400; }
++    if (!rows) { copy_text(error, cap, "Invalid custom catalogue document. Use schemaVersion 1 and an entries array."); return 400; }
+     pthread_mutex_lock(&orbit.mutex);
+     int code = 409;
+     if (json_int(doc, "generation") != (int64_t)catalog_generation_locked())
+@@ -792,8 +811,7 @@
+             orbit.catalog = merged ? merged : entries;
+             orbit.addons = addons;
+             merged = NULL;
+-            memcpy(orbit.releases, releases, count * sizeof *releases);
+-            orbit.release_count = count;
++            take_releases_locked(&releases, count);
+             orbit.catalog_revision = revision;
+             catalog_replaced_locked();
+             refresh.feed_version = version;
+diff --git a/backend/api.c b/backend/api.c
+--- a/backend/api.c
++++ b/backend/api.c
+@@ -1297,7 +1297,7 @@
+         } else if (!strcmp(url, "/api/v1/links") && authorized(c)) {
+             r->limit = ORBIT_LINKS_BODY; /* Up to 20 pasted links. */
+         } else if (!strcmp(url, "/api/v1/catalog/personal") && authorized(c) && large_requests < 2) {
+-            r->large = true; large_requests++; r->limit = 128 * 1024;
++            r->large = true; large_requests++; r->limit = ORBIT_PERSONAL_BYTES;
+         } else if (!strcmp(url, "/api/v1/space") && authorized(c)) {
+             r->limit = SPACE_BODY; /* Up to 128 items to delete. */
+         }
+diff --git a/src/CustomCatalogue.tsx b/src/CustomCatalogue.tsx
+--- a/src/CustomCatalogue.tsx
++++ b/src/CustomCatalogue.tsx
+@@ -142,13 +142,13 @@
+   }
+ 
+   async function importCatalogue(file: File) {
+-    if (!saved || file.size > 128 * 1024) {
+-      setError(t("Choose a custom catalogue JSON file under 128 KiB."));
++    if (!saved || file.size > 1024 * 1024) {
++      setError(t("Choose a custom catalogue JSON file under 1 MiB."));
+       return;
+     }
+     try {
+       const value = JSON.parse(await file.text());
+-      if (value?.schemaVersion !== 1 || !Array.isArray(value.entries) || value.entries.length > 32)
++      if (value?.schemaVersion !== 1 || !Array.isArray(value.entries))
+         throw new Error(t("Choose a custom catalogue JSON file using schema version 1."));
+       if (!window.confirm(t("Replace all custom entries with this file?"))) return;
+       await persist(value.entries);
+@@ -163,7 +163,7 @@
+     {error && <p className="form-error" role="alert">{error}</p>}
+     {notice && <p className="notice" role="status">{notice}</p>}
+     <div className="dialog-actions">
+-      <button type="button" disabled={busy || !saved || saved.entries.length >= 32}
++      <button type="button" disabled={busy || !saved}
+         onClick={() => { setNotice(""); setDraft({ ...empty }); }}>{t("Add release")}</button>
+       <button type="button" disabled={busy} onClick={() => void load()}>{t("Reload custom catalogue")}</button>
+       <button type="button" disabled={!saved} onClick={exportCatalogue}>{t("Export JSON")}</button>

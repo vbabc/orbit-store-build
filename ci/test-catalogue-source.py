@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
+import runpy
 import os
 from pathlib import Path
 import socket
@@ -242,6 +243,30 @@ def smoke():
                 assert api(path, token=token, body={"action": "set-source", "url": ""})[0] == 202
                 reset = wait_for(lambda: api(path, token=token)[1], lambda value: value.get("sourceUrl") == "" and not value["busy"])
                 assert reset["revision"] == revision and reset["sourceIp"] == ""
+                # The test process is still running. Exercise the production refresh,
+                # custom merge, invalid replacement and persisted-cache paths at scale.
+                make_scale = runpy.run_path(str(Path(__file__).with_name("scale-fixture.py")))["build"]
+                target = Path(workspace) / "stress.enc"
+                stress = make_scale(Path("catalog/catalog.enc"), target)
+                fixtures["/stress.enc"] = target.read_bytes()
+                assert api(path, token=token, body={"action": "set-source", "url": origin + "/stress.enc"})[0] == 202
+                large = wait_for(status, lambda value: not value["busy"])
+                assert large["revision"] == stress["revision"], large["error"]
+                assert large["gameCount"] == len({r["gameId"] for r in stress["releases"]})
+                custom_rows = [dict(row, id=f"personal-scale-{i}") for i in range(40)]
+                current = api("catalog/personal", token=token)[1]
+                assert api("catalog/personal", token=token, body={**current, "entries": custom_rows})[0] == 200
+                assert status()["customEntries"] == 40
+                stress["revision"] += 1
+                stress["releases"][-1]["id"] = stress["releases"][0]["id"]
+                fixtures["/duplicate.enc"] = seal(encode(stress))
+                assert api(path, token=token, body={"action": "set-source", "url": origin + "/duplicate.enc"})[0] == 202
+                failed = wait_for(status, lambda value: not value["busy"])
+                assert failed["error"] and failed["sha256"] == large["sha256"]
+            with run_service(state, storage, default) as api:
+                saved = wait_for(lambda: api(path)[1], lambda value: value["checkedAt"] and not value["busy"])
+                assert saved["sha256"] == large["sha256"] and saved["customEntries"] == 40
+                print("Large catalogue survived duplicate rejection and a service restart.")
         finally:
             server.shutdown()
             thread.join()

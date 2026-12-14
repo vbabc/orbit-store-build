@@ -16,4 +16,6 @@ git apply "$patches/installer.patch"
 installer=$(sha256sum backend/{packages,package_platform,loopback,listen_guard,http_range}.c)
 git apply --check "$patches/usb-auto.patch"
 git apply "$patches/usb-auto.patch"
+git apply --check "$patches/catalogue-capacity.patch"
+git apply "$patches/catalogue-capacity.patch"
 printf '%s\n' "$installer" | sha256sum --check

@@ -1,0 +1,636 @@
+diff --git a/app/sce_sys/param.json b/app/sce_sys/param.json
+--- a/app/sce_sys/param.json
++++ b/app/sce_sys/param.json
+@@ -15,7 +15,7 @@
+   "conceptId": "99177",
+   "contentBadgeType": 1,
+   "contentId": "UP9000-PPSA99177_00-ORBITSTORETV0001",
+-  "contentVersion": "01.013.013",
++  "contentVersion": "01.013.014",
+   "downloadDataSize": 256,
+   "gameIntent": {
+     "permittedIntents": [
+diff --git a/app/src/orbit/download_settings.hpp b/app/src/orbit/download_settings.hpp
+--- a/app/src/orbit/download_settings.hpp
++++ b/app/src/orbit/download_settings.hpp
+@@ -27,7 +27,7 @@
+     return choices;
+ }
+ inline constexpr const char *connections_help =
+-    /* i18n */ "Choose 1–64. Eight by default. Active downloads share up to 64 connections. TorBox uses at most eight per game. More connections help only when the source allows them.";
++    /* i18n */ "USB Auto uses up to 16 connections and one sequential writer per drive. Start with 8, or choose 16 for fast sources. TorBox on other drives uses up to 8. Active downloads share 64 connections.";
+ inline constexpr const char *download_recovery_help =
+     /* i18n */ "Orbit can try again if a download fails or gets stuck. Your progress is kept. Set retries to 0 to turn this off.";
+ inline constexpr const char *download_speed_help =
+diff --git a/backend/diagnostics.c b/backend/diagnostics.c
+--- a/backend/diagnostics.c
++++ b/backend/diagnostics.c
+@@ -1,4 +1,5 @@
+ #include "orbit.h"
++#include "transfer_writer.h"
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <stdio.h>
+@@ -33,6 +34,14 @@
+     /* Called once, after the instance lock and before workers/API start. */
+     trace_fd = orbit.state_fd;
+     if (trace_fd < 0) return;
++    /* Retain the last session with USB activity even if the queue restarts. */
++    for (int slot = 0; slot < 8; slot++) {
++        char name[32], previous[32];
++        snprintf(name, sizeof name, "usb-auto-%d.json", slot);
++        snprintf(previous, sizeof previous, "usb-previous-%d.json", slot);
++        if (trace_path_safe(name) && trace_path_safe(previous))
++            (void)renameat(trace_fd, name, trace_fd, previous);
++    }
+     if (!trace_path_safe("startup-status.json") || !trace_path_safe("startup-previous.json")) {
+         trace_fd = -1;
+         return;
+@@ -152,12 +161,57 @@
+     cJSON_AddNumberToObject(o, "total", (double)e->total);
+     return o;
+ }
++/* Rebuild from numeric fields only. Files are on internal storage, never
++ * reopen a stalled drive just to inspect its last writer sample. */
++cJSON *transfer_usb_reports(void) {
++    cJSON *list = cJSON_CreateArray();
++    static const char *const phases[] = {
++        "waiting", "drive-check", "write", "sync", "save", "writer-ended", "failed"
++    };
++    static const char *const keys[] = {"at","stalled","stalls","connections","queued","peak",
++        "written","durable","syncMs","writeMs","operationMs","inputBps","diskBps"};
++    for (int index = 0; orbit.state_fd >= 0 && index < 16; index++) {
++        int slot = index % 8;
++        char name[32], text[640];
++        snprintf(name, sizeof name, "usb-%s-%d.json", index >= 8 ? "previous" : "auto", slot);
++        struct stat st;
++        if (fstatat(orbit.state_fd, name, &st, AT_SYMLINK_NOFOLLOW) ||
++            !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size >= (off_t)sizeof text) continue;
++        int fd = openat(orbit.state_fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++        if (fd < 0) continue;
++        ssize_t n = read(fd, text, sizeof text - 1);
++        close(fd);
++        if (n <= 0) continue;
++        text[n] = 0;
++        cJSON *record = cJSON_Parse(text);
++        cJSON *phase = cJSON_GetObjectItemCaseSensitive(record, "phase");
++        cJSON *operation = cJSON_GetObjectItemCaseSensitive(record, "operation");
++        if (cJSON_IsNumber(phase) && (unsigned)phase->valueint < sizeof phases / sizeof *phases &&
++            cJSON_IsNumber(operation) && (unsigned)operation->valueint < sizeof phases / sizeof *phases) {
++            cJSON *sample = cJSON_CreateObject();
++            cJSON_AddNumberToObject(sample, "slot", slot);
++            cJSON_AddBoolToObject(sample, "previous", index >= 8);
++            cJSON_AddStringToObject(sample, "phase", phases[phase->valueint]);
++            cJSON_AddStringToObject(sample, "operation", phases[operation->valueint]);
++            for (size_t k = 0; k < sizeof keys / sizeof *keys; k++) {
++                cJSON *v = cJSON_GetObjectItemCaseSensitive(record, keys[k]);
++                cJSON_AddNumberToObject(sample, keys[k], cJSON_IsNumber(v) ? v->valuedouble : 0);
++            }
++            cJSON_AddItemToArray(list, sample);
++        }
++        cJSON_Delete(record);
++    }
++    return list;
++}
+ cJSON *diagnostics_snapshot(void) {
+     cJSON *o = cJSON_CreateObject();
+     cJSON_AddNumberToObject(o, "schema", 1);
+     cJSON_AddStringToObject(o, "version", ORBIT_VERSION);
+     cJSON_AddNumberToObject(o, "generatedAt", (double)time(NULL));
+     pthread_mutex_lock(&orbit.mutex);
++    bool usb_busy = false;
++    for (size_t i = 0; i < orbit.job_count; i++)
++        if (job_active(&orbit.jobs[i]) && usb_slot(&orbit.jobs[i]) >= 0) usb_busy = true;
+     cJSON_AddNumberToObject(o, "startedAt", (double)started);
+     cJSON_AddStringToObject(o, "platform", orbit.desktop ? "desktop" : "ps5");
+     char firmware[16] = "unknown";
+@@ -197,7 +251,9 @@
+         cJSON_AddItemToArray(recent, event_json(&events[(event_next + EVENT_LIMIT - event_count + i) % EVENT_LIMIT]));
+     pthread_mutex_unlock(&orbit.mutex);
+     cJSON_AddNumberToObject(o, "eventLimit", EVENT_LIMIT);
+-    cJSON_AddItemToObject(o, "storage", storage_diagnostics());
++    cJSON_AddItemToObject(o, "usbAuto", transfer_usb_reports());
++    cJSON_AddBoolToObject(o, "storageScanDeferred", usb_busy);
++    cJSON_AddItemToObject(o, "storage", usb_busy ? cJSON_CreateArray() : storage_diagnostics());
+     return o;
+ }
+ 
+diff --git a/backend/orbit.h b/backend/orbit.h
+--- a/backend/orbit.h
++++ b/backend/orbit.h
+@@ -20,7 +20,7 @@
+ /* Connections per download: the setting's range (1–64), and its default. */
+ #define ORBIT_MAX_RANGES 64
+ #define ORBIT_DEFAULT_CONNECTIONS 8
+-#define ORBIT_VERSION "1.9.13"
++#define ORBIT_VERSION "1.9.14"
+ #define ORBIT_SOURCE_NOTICE_VERSION 1
+ #define ORBIT_SOURCE_ARCHIVE 1U
+ #define ORBIT_SOURCE_VIKINGFILE 2U
+diff --git a/backend/transfer.c b/backend/transfer.c
+--- a/backend/transfer.c
++++ b/backend/transfer.c
+@@ -837,28 +837,23 @@
+ 
+ /* exFAT USB writes cannot cheaply leave holes. Requesting eighths of a large
+  * game writes tens of GB ahead and can block the entire volume while the gap
+- * is allocated. Keep eight network requests, but bound their combined span to
+- * 8 MiB and feed the existing writer in ascending order. The multi handle keeps
+- * connections reusable across windows. Memory is capped at 8 MiB in addition
+- * to the writer's 8 MiB queue; checkpoints still cover flushed bytes only. */
+-static bool usb_destination(const Job *j) {
+-#ifdef ORBIT_TEST
+-    const char *usb = getenv("ORBIT_TEST_USB_STORAGE");
+-    if (usb && !strcmp(usb, "1")) return true;
+-#endif
+-    return !strncmp(j->storage_id, "usb", 3) && strlen(j->storage_id) == 4 &&
+-           j->storage_id[3] >= '0' && j->storage_id[3] <= '7' &&
+-           !strncmp(j->root, "/mnt/usb", 8) && strlen(j->root) == 9 &&
+-           j->root[8] == j->storage_id[3];
+-}
++ * is allocated. Commit validated windows in ascending order. */
++static bool usb_destination(const Job *j) { return usb_slot(j) >= 0; }
+ static CURLcode run_usb_ranges(Transfer *owner, struct curl_slist *conditions) {
+     const unsigned connections = owner->job->transfer_connections ? owner->job->transfer_connections : 1;
+-    /* Each request's window shares the 8 MiB, and fits a saved range's writer
+-     * buffer; retries send fewer requests, not bigger ones. */
+-    const unsigned most = owner->connections > connections ? owner->connections : connections;
+-    const unsigned share = most > owner->job->range_count ? most : owner->job->range_count;
+-    const size_t chunk = TRANSFER_BUFFER_BYTES / share;
+-    unsigned char *memory = malloc(TRANSFER_BUFFER_BYTES);
++    if (connections > USB_MAX_CONNECTIONS) return CURLE_BAD_FUNCTION_ARGUMENT;
++    /* Each piece must fit even a legacy segmented writer's individual ring. */
++    size_t chunk = USB_QUEUE_BYTES / owner->job->range_count;
++    /* Reserve a quarter of the ring for overlap. Receiving a single healthy
++     * batch must never trigger pressure reduction on its own. */
++    size_t budget = (USB_QUEUE_BYTES * 3 / 4) / connections;
++    if (chunk > budget) chunk = budget;
++    if (chunk > USB_PIECE_BYTES) chunk = USB_PIECE_BYTES;
++    unsigned char *memory = malloc(chunk * connections);
++    if (!memory) {
++        chunk /= 4;
++        memory = malloc(chunk * connections);
++    }
+     CURLM *multi = curl_multi_init();
+     CURLcode result = CURLE_OK;
+     if (!memory || !multi) { result = CURLE_OUT_OF_MEMORY; goto done; }
+@@ -878,7 +873,12 @@
+             Transfer parts[ORBIT_MAX_RANGES] = {0};
+             unsigned count = 0;
+             int64_t next = cursor;
+-            for (; count < connections && next < limit; count++) {
++            double waiting = seconds();
++            unsigned window = transfer_usb_window(owner->writer, connections);
++            if (!window) { result = CURLE_ABORTED_BY_CALLBACK; goto done; }
++            if (seconds() - waiting > 0.25)
++                owner->health = (DownloadHealth){seconds(), owner->network_bytes};
++            for (; count < window && next < limit; count++) {
+                 int64_t end = limit - next < (int64_t)chunk ? limit : next + (int64_t)chunk;
+                 parts[count] = (Transfer){.job = owner->job, .release = owner->release,
+                     .fd = owner->fd, .owner = owner, .segment = (int)segment,
+@@ -1655,7 +1655,9 @@
+     unsigned setting = orbit.download_connections ? orbit.download_connections : ORBIT_DEFAULT_CONNECTIONS;
+     unsigned share = ORBIT_MAX_RANGES / (orbit.concurrent_downloads ? orbit.concurrent_downloads : 1);
+     if (setting > share) setting = share ? share : 1;
+-    if (!strcmp(j->delivery, "torbox") && setting > 8) setting = 8;
++    if (usb_destination(j)) {
++        if (setting > USB_MAX_CONNECTIONS) setting = USB_MAX_CONNECTIONS;
++    } else if (!strcmp(j->delivery, "torbox") && setting > 8) setting = 8;
+     if (reserved >= ORBIT_MAX_RANGES) return 1;
+     if (setting > ORBIT_MAX_RANGES - reserved) setting = ORBIT_MAX_RANGES - reserved;
+     return setting;
+@@ -1727,6 +1729,17 @@
+             for (size_t i = 0; i < orbit.job_count; i++) {
+                 Job *j = &orbit.jobs[i];
+                 if (j->retry_worker || storage_hold_conflict_locked(j)) continue;
++                /* A short retry retains this drive until its worker releases it. */
++                int slot = usb_slot(j);
++                if (slot >= 0) {
++                    bool occupied = false;
++                    for (size_t k = 0; k < orbit.job_count; k++)
++                        if (job_active(&orbit.jobs[k]) && usb_slot(&orbit.jobs[k]) == slot) {
++                            occupied = true;
++                            break;
++                        }
++                    if (occupied) continue;
++                }
+                 if (!strcmp(j->status, "retrying") && j->attempts > orbit.download_policy.retries) {
+                     fail_waiting_locked(j, notices, &notice_count);
+                     j->retry_at = 0;
+diff --git a/backend/transfer_writer.c b/backend/transfer_writer.c
+--- a/backend/transfer_writer.c
++++ b/backend/transfer_writer.c
+@@ -1,5 +1,6 @@
+ #include "transfer_writer.h"
+ #include <errno.h>
++#include <fcntl.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -28,6 +29,15 @@
+     double started, last_checkpoint, wait_seconds, write_seconds, sync_seconds;
+     int64_t initial, written;
+     uint64_t write_calls, sync_calls;
++    int slot;
++    int64_t checkpoint_bytes;
++    /* All monitor fields below are guarded by mutex. Never sample mutable
++     * writer counters directly from the monitor or network thread. */
++    pthread_t monitor;
++    bool monitored, monitor_stop, pressure;
++    unsigned window, stable, phase, stalls;
++    double phase_start, last_sync_ms, last_write_ms;
++    int64_t progress, durable, accepted;
+ #ifdef ORBIT_TEST
+     unsigned sync_delay_ms, write_delay_ms;
+     int64_t fail_write_after, fail_sync_after;
+@@ -46,6 +56,7 @@
+     if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+     pthread_cond_timedwait(&w->changed, &w->mutex, &ts);
+ }
++#include "usb_monitor.inc"
+ #ifdef ORBIT_TEST
+ static void test_delay(unsigned ms) {
+     struct timespec ts = {.tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000L};
+@@ -67,6 +78,7 @@
+     pthread_mutex_unlock(&w->mutex);
+ }
+ static int checkpoint(TransferWriter *w) {
++    usb_phase(w, USB_SYNC);
+     double begin = now();
+     w->sync_calls++;
+ #ifdef ORBIT_TEST
+@@ -79,7 +91,14 @@
+ #endif
+     int result;
+     do { result = fsync(w->fd); } while (result && errno == EINTR);
+-    w->sync_seconds += now() - begin;
++    double elapsed = now() - begin;
++    w->sync_seconds += elapsed;
++    if (w->slot >= 0) {
++        pthread_mutex_lock(&w->mutex);
++        w->last_sync_ms = elapsed * 1000;
++        if (elapsed >= .5) w->pressure = true;
++        pthread_mutex_unlock(&w->mutex);
++    }
+     if (result) {
+         fail(w, "Downloaded bytes could not be flushed to disk.");
+         return -1;
+@@ -93,9 +112,12 @@
+     for (unsigned i = 0; i < w->count; i++) w->job->range_received[i] = w->ranges[i].written;
+     StateSnapshot *snapshot = state_snapshot_locked();
+     pthread_mutex_unlock(&orbit.mutex);
++    usb_phase(w, USB_SAVE);
+     result = state_snapshot_save(snapshot);
+     if (result) { fail(w, "Queue state could not be saved."); return -1; }
+     w->last_checkpoint = now();
++    w->checkpoint_bytes = w->written;
++    usb_phase(w, USB_IDLE);
+     return 0;
+ }
+ static void publish_progress(TransferWriter *w) {
+@@ -121,6 +143,11 @@
+         if (!found && w->ranges[index].used) { first = index; found = true; }
+     }
+     return first;
++}
++static bool checkpoint_due(TransferWriter *w) {
++    if (w->slot < 0) return now() - w->last_checkpoint >= 2;
++    return now() - w->last_checkpoint >= 10 ||
++           w->written - w->checkpoint_bytes >= 128LL * 1024 * 1024;
+ }
+ static void *writer_main(void *arg) {
+     TransferWriter *w = arg;
+@@ -131,7 +158,7 @@
+         pthread_mutex_lock(&w->mutex);
+         while (!w->buffered && !w->closing) {
+             wait_briefly(w);
+-            if (dirty && now() - w->last_checkpoint >= 2) break;
++            if (dirty && checkpoint_due(w)) break;
+         }
+         size_t size = 0;
+         unsigned index = ready_range(w, next);
+@@ -163,13 +190,15 @@
+         pthread_mutex_unlock(&w->mutex);
+         if (finished) break;
+         if (size) {
+-            if (now() - last_storage >= 1) {
++            if (!last_storage || now() - last_storage >= (w->slot >= 0 ? 3 : 1)) {
++                usb_phase(w, USB_CHECK);
+                 last_storage = now();
+                 if (!storage_matches(w->job)) {
+                     fail(w, "Destination drive disconnected. Reconnect the original drive.");
+                     return NULL;
+                 }
+             }
++            usb_phase(w, USB_WRITE);
+             double begin = now();
+             size_t sent = 0;
+             while (sent < size) {
+@@ -200,6 +229,7 @@
+                 w->written += result;
+             }
+             w->write_seconds += now() - begin;
++            usb_phase(w, USB_IDLE);
+             dirty = true;
+             next = (index + 1) % w->count;
+             publish_progress(w);
+@@ -208,13 +238,13 @@
+             pthread_cond_broadcast(&w->changed);
+             pthread_mutex_unlock(&w->mutex);
+         }
+-        if (dirty && now() - w->last_checkpoint >= 2) {
++        if (dirty && checkpoint_due(w)) {
+             if (checkpoint(w)) return NULL;
+             dirty = false;
+         }
+     }
+     /* Always finish on a flush, even on pause or an interrupted HTTP request. */
+-    checkpoint(w);
++    if (dirty || w->slot < 0 || !w->sync_calls) checkpoint(w);
+     return NULL;
+ }
+ TransferWriter *transfer_writer_start(Job *job, int fd, double started, char *error, size_t cap) {
+@@ -223,8 +253,10 @@
+     atomic_init(&w->failed, false);
+     w->job = job; w->fd = fd; w->count = job->range_count;
+     if (!w->count || w->count > ORBIT_MAX_RANGES) goto failure;
+-    w->capacity = TRANSFER_BUFFER_BYTES / w->count;
+-    w->memory = malloc(TRANSFER_BUFFER_BYTES);
++    w->slot = usb_slot(job);
++    size_t bytes = w->slot < 0 ? TRANSFER_BUFFER_BYTES : USB_QUEUE_BYTES;
++    w->capacity = bytes / w->count;
++    w->memory = malloc(bytes);
+     w->block = malloc(TRANSFER_WRITE_BYTES);
+     if (!w->memory || !w->block) goto failure;
+     for (unsigned i = 0; i < w->count; i++) {
+@@ -233,6 +265,8 @@
+         w->initial += job->range_received[i];
+     }
+     w->written = w->initial;
++    w->checkpoint_bytes = w->progress = w->durable = w->initial;
++    w->window = job->transfer_connections ? job->transfer_connections : 1;
+     w->started = started; w->last_checkpoint = now();
+ #ifdef ORBIT_TEST
+     w->reject_gaps = test_number("ORBIT_TEST_WRITER_REJECT_GAPS", 0) == 1;
+@@ -248,6 +282,8 @@
+     if (!rc) {
+         rc = pthread_attr_setstacksize(&attr, ORBIT_THREAD_STACK);
+         if (!rc) rc = pthread_create(&w->thread, &attr, writer_main, w);
++        if (!rc && w->slot >= 0 && orbit.state_fd >= 0)
++            w->monitored = pthread_create(&w->monitor, &attr, usb_monitor, w) == 0;
+         pthread_attr_destroy(&attr);
+     }
+     if (!rc) return w;
+@@ -270,7 +306,11 @@
+         waited = true;
+         wait_briefly(w);
+     }
+-    if (waited) w->wait_seconds += now() - begin;
++    if (waited) {
++        double delay = now() - begin;
++        w->wait_seconds += delay;
++        if (delay >= .05) w->pressure = true;
++    }
+     if (w->closing || atomic_load(&w->failed) || atomic_load(&orbit.stop) ||
+         atomic_load(&w->job->pause) || atomic_load(&w->job->cancel)) {
+         pthread_mutex_unlock(&w->mutex);
+@@ -282,6 +322,7 @@
+     memcpy(b->data, (const unsigned char *)data + first, size - first);
+     b->used += size;
+     w->buffered += size;
++    w->accepted += (int64_t)size;
+     if (w->buffered > w->peak) w->peak = w->buffered;
+     pthread_cond_signal(&w->changed);
+     pthread_mutex_unlock(&w->mutex);
+@@ -303,6 +344,12 @@
+     pthread_cond_broadcast(&w->changed);
+     pthread_mutex_unlock(&w->mutex);
+     pthread_join(w->thread, NULL);
++    if (w->monitored) {
++        pthread_mutex_lock(&w->mutex);
++        w->monitor_stop = true;
++        pthread_mutex_unlock(&w->mutex);
++        pthread_join(w->monitor, NULL);
++    }
+     int result = atomic_load(&w->failed) ? -1 : 0;
+     if (result) copy_text(error, cap, w->error);
+     pthread_mutex_lock(&orbit.mutex);
+diff --git a/backend/transfer_writer.h b/backend/transfer_writer.h
+--- a/backend/transfer_writer.h
++++ b/backend/transfer_writer.h
+@@ -2,9 +2,26 @@
+ #define ORBIT_TRANSFER_WRITER_H
+ #include "orbit.h"
+ 
++#include <stdlib.h>
++#include <string.h>
++#define USB_MAX_CONNECTIONS 16U
++#define USB_QUEUE_BYTES (16U * 1024 * 1024)
++#define USB_PIECE_BYTES (2U * 1024 * 1024)
++static inline int usb_slot(const Job *j) {
++#ifdef ORBIT_TEST
++    const char *usb = getenv("ORBIT_TEST_USB_STORAGE");
++    if (usb && !strcmp(usb, "1")) return 0;
++#endif
++    return !strncmp(j->storage_id, "usb", 3) && strlen(j->storage_id) == 4 &&
++           j->storage_id[3] >= '0' && j->storage_id[3] <= '7' &&
++           !strncmp(j->root, "/mnt/usb", 8) && strlen(j->root) == 9 &&
++           j->root[8] == j->storage_id[3] ? j->storage_id[3] - '0' : -1;
++}
+ #define TRANSFER_BUFFER_BYTES (8U * 1024 * 1024)
+ #define TRANSFER_WRITE_BYTES (256U * 1024)
+ typedef struct TransferWriter TransferWriter;
++unsigned transfer_usb_window(TransferWriter *writer, unsigned ceiling);
++cJSON *transfer_usb_reports(void);
+ /* Owns neither fd nor job. The caller must join before closing/reusing either. */
+ TransferWriter *transfer_writer_start(Job *job, int fd, double started, char *error, size_t cap);
+ bool transfer_writer_failed(const TransferWriter *writer);
+diff --git a/backend/usb_monitor.inc b/backend/usb_monitor.inc
+new file mode 100644
+--- /dev/null
++++ b/backend/usb_monitor.inc
+@@ -0,0 +1,107 @@
++/* USB Auto. Included by transfer_writer.c, never holds the queue lock for I/O. */
++enum { USB_IDLE, USB_CHECK, USB_WRITE, USB_SYNC, USB_SAVE, USB_END, USB_FAILED };
++static void usb_phase(TransferWriter *w, unsigned phase) {
++    if (w->slot < 0) return;
++    pthread_mutex_lock(&w->mutex);
++    double stamp = now();
++    if (w->phase == USB_WRITE && phase == USB_IDLE) {
++        w->last_write_ms = (stamp - w->phase_start) * 1000;
++        if (w->last_write_ms >= 100) w->pressure = true;
++    }
++    w->progress = w->written;
++    w->durable = w->checkpoint_bytes;
++    w->phase = phase;
++    w->phase_start = stamp;
++    pthread_mutex_unlock(&w->mutex);
++}
++static bool usb_blocked(TransferWriter *w) {
++    return w->phase != USB_IDLE && now() - w->phase_start >= 1;
++}
++/* Do not schedule another batch while the drive is stuck. A blocked system
++ * call still belongs to the writer. Never close its descriptor from here. */
++unsigned transfer_usb_window(TransferWriter *w, unsigned ceiling) {
++    pthread_mutex_lock(&w->mutex);
++    bool delayed = false;
++    size_t capacity = w->capacity * w->count;
++    for (;;) {
++        if (w->closing || atomic_load(&w->failed) || atomic_load(&orbit.stop) ||
++            atomic_load(&w->job->pause) || atomic_load(&w->job->cancel)) {
++            pthread_mutex_unlock(&w->mutex);
++            return 0;
++        }
++        if (!usb_blocked(w) && w->buffered <= capacity * (delayed ? 5 : 9) / 10) break;
++        delayed = true;
++        wait_briefly(w);
++    }
++    if (w->window > ceiling) w->window = ceiling;
++    if (delayed || w->pressure || w->buffered > capacity * 3 / 4) {
++        w->window = (w->window + 1) / 2;
++        w->stable = 0;
++    } else if (w->window < ceiling) {
++        if (++w->stable >= 3) {
++            w->window++;
++            w->stable = 0;
++        }
++    } else w->stable = 0;
++    w->pressure = false;
++    unsigned count = w->window;
++    pthread_mutex_unlock(&w->mutex);
++    return count;
++}
++
++/* Only fixed numeric fields go to internal state. Use an atomic replacement,
++ * so a failed or interrupted sample doesn't destroy the previous one. */
++static void usb_record(int slot, const char *data, size_t length) {
++    char name[32], tmp[32];
++    snprintf(name, sizeof name, "usb-auto-%d.json", slot);
++    snprintf(tmp, sizeof tmp, ".usb-auto-%d.tmp", slot);
++    int dir = orbit.state_fd;
++    if (unlinkat(dir, tmp, 0) && errno != ENOENT) return;
++    int fd = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
++    if (fd < 0) return;
++    bool ok = write(fd, data, length) == (ssize_t)length && fsync(fd) == 0;
++    if (close(fd)) ok = false;
++    if (!ok || renameat(dir, tmp, dir, name)) unlinkat(dir, tmp, 0);
++    else (void)fsync(dir);
++}
++static void *usb_monitor(void *arg) {
++    TransferWriter *w = arg;
++    double last = 0;
++    bool stalled = false;
++    int64_t prev_disk = w->initial, prev_net = 0;
++    for (;;) {
++        char line[640];
++        pthread_mutex_lock(&w->mutex);
++        double stamp = now();
++        bool done = w->monitor_stop;
++        bool blocked = usb_blocked(w);
++        if (blocked && !stalled) w->stalls++;
++        bool changed = stalled != blocked;
++        stalled = blocked;
++        if (!last || changed || done || stamp - last >= 5) {
++            bool failed = atomic_load(&w->failed);
++            double span = last ? stamp - last : 0;
++            int length = snprintf(line, sizeof line,
++                "{\"at\":%lld,\"phase\":%u,\"operation\":%u,\"stalled\":%d,\"stalls\":%u,"
++                "\"connections\":%u,\"queued\":%zu,\"peak\":%zu,\"written\":%lld,"
++                "\"durable\":%lld,\"syncMs\":%.1f,\"writeMs\":%.1f,\"operationMs\":%.1f,"
++                "\"inputBps\":%.0f,\"diskBps\":%.0f}\n",
++                (long long)time(NULL), done ? (unsigned)(failed ? USB_FAILED : USB_END) : w->phase,
++                w->phase, blocked ? 1 : 0, w->stalls, w->window, w->buffered, w->peak,
++                (long long)w->progress, (long long)w->durable, w->last_sync_ms,
++                w->last_write_ms, w->phase ? (stamp - w->phase_start) * 1000 : 0,
++                span > 0 ? (w->accepted - prev_net) / span : 0,
++                span > 0 ? (w->progress - prev_disk) / span : 0);
++            last = stamp;
++            prev_disk = w->progress;
++            prev_net = w->accepted;
++            pthread_mutex_unlock(&w->mutex);
++            if (length > 0 && (size_t)length < sizeof line)
++                usb_record(w->slot, line, (size_t)length);
++            if (done) break;
++        } else pthread_mutex_unlock(&w->mutex);
++        struct timespec delay = {.tv_nsec = 200000000};
++        nanosleep(&delay, NULL);
++    }
++    return NULL;
++}
+diff --git a/package-lock.json b/package-lock.json
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.13",
++  "version": "1.9.14",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "orbit-store-ps5-source",
+-      "version": "1.9.13",
++      "version": "1.9.14",
+       "dependencies": {
+         "react": "^19.1.0",
+         "react-dom": "^19.1.0"
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "orbit-store-ps5-source",
+-  "version": "1.9.13",
++  "version": "1.9.14",
+   "license": "GPL-3.0-or-later",
+   "private": true,
+   "type": "module",
+diff --git a/src/Diagnostics.tsx b/src/Diagnostics.tsx
+--- a/src/Diagnostics.tsx
++++ b/src/Diagnostics.tsx
+@@ -18,6 +18,11 @@
+   total: number;
+ };
+ type Report = {
++  usbAuto?: {
++    slot: number; previous: boolean; phase: string; operation: string; at: number; connections: number;
++    stalled: number; stalls: number; queued: number; written: number; durable: number;
++    diskBps: number; inputBps: number; syncMs: number; writeMs: number; operationMs: number;
++  }[];
+   version: string;
+   generatedAt: number;
+   platform: string;
+@@ -132,6 +137,21 @@
+       )}
+       {report && (
+         <>
++          {report.usbAuto?.map((sample) => (
++            <section key={sample.slot + "-" + sample.previous}>
++              <h3>USB{sample.slot} · Auto{sample.previous ? " · Previous session" : ""}</h3>
++              <p>{new Date(sample.at * 1000).toLocaleString()} · {sample.phase}
++                {sample.stalled || sample.phase === "failed" ? " · " + sample.operation + " " + sample.operationMs + " ms" : ""}</p>
++              <dl className="update-versions">
++                <div><dt>Connection limit</dt><dd>{sample.connections}</dd></div>
++                <div><dt>Writer input / disk</dt><dd>{bytes(sample.inputBps)}/s · {bytes(sample.diskBps)}/s</dd></div>
++                <div><dt>Queued in memory</dt><dd>{bytes(sample.queued)}</dd></div>
++                <div><dt>Written / checkpoint</dt><dd>{bytes(sample.written)} / {bytes(sample.durable)}</dd></div>
++                <div><dt>Last write / sync</dt><dd>{sample.writeMs} ms · {sample.syncMs} ms</dd></div>
++                <div><dt>Disk waits over 1 s</dt><dd>{sample.stalls}</dd></div>
++              </dl>
++            </section>
++          ))}
+           <dl className="update-versions">
+             <div>
+               <dt>{t("Running version")}</dt>
+diff --git a/src/DownloadLimit.tsx b/src/DownloadLimit.tsx
+--- a/src/DownloadLimit.tsx
++++ b/src/DownloadLimit.tsx
+@@ -48,6 +48,6 @@
+ export function DownloadConnections({ value, refresh }: { value: number; refresh: () => Promise<unknown> }) {
+   return <NumberSetting field="downloadConnections" value={value} min={1} max={64} refresh={refresh}
+     title={t("Connections per download")}
+-    help={t("Choose 1–64. Eight by default. Active downloads share up to 64 connections. TorBox uses at most eight per game. More connections help only when the source allows them.")}
++    help={t("USB Auto uses up to 16 connections and one sequential writer per drive. Start with 8, or choose 16 for fast sources. TorBox on other drives uses up to 8. Active downloads share 64 connections.")}
+     less={t("Decrease connections")} more={t("Increase connections")} invalid={t("Choose 1 to 64 connections per download.")} />;
+ }

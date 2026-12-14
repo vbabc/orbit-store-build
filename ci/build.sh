@@ -42,7 +42,7 @@ bash "$root/ci/prepare-source.sh"
 PYTHONPATH=tools python3 -B "$root/ci/apply-catalogue.py" "$catalogue_overlay"
 tar --exclude="$upstream/build" -czf "$patched_source" -C "$work" "$upstream"
 revision=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
-python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" "$installer_patch" <<'PY'
+python3 - "$source_inputs/SOURCES.json" "$revision" "$archive_sha" "$patch" "$catalogue_overlay" "$version_patch" "$source_patch" "$personal_catalogue_patch" "$services_patch" "$installer_patch" "$root/patches/usb-auto.patch" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -60,6 +60,7 @@ manifest["catalogueSourcePatchSha256"] = hashlib.sha256(Path(sys.argv[7]).read_b
 manifest["personalCataloguePatchSha256"] = hashlib.sha256(Path(sys.argv[8]).read_bytes()).hexdigest()
 manifest["servicesPatchSha256"] = hashlib.sha256(Path(sys.argv[9]).read_bytes()).hexdigest()
 manifest["installerPatchSha256"] = hashlib.sha256(Path(sys.argv[10]).read_bytes()).hexdigest()
+manifest["usbAutoPatchSha256"] = hashlib.sha256(Path(sys.argv[11]).read_bytes()).hexdigest()
 manifest["installerTransportSource"] = "PS5UPLOAD-NOTICE.md"
 manifest["upstreamVersion"] = manifest["version"]
 manifest["version"] = json.loads(Path("package.json").read_text())["version"]

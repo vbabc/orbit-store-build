@@ -13,3 +13,7 @@ printf '%s\n' "$installer" | sha256sum --check
 # The installer is intentionally a separate patch after the 1.9.12 guard.
 git apply --check "$patches/installer.patch"
 git apply "$patches/installer.patch"
+installer=$(sha256sum backend/{packages,package_platform,loopback,listen_guard,http_range}.c)
+git apply --check "$patches/usb-auto.patch"
+git apply "$patches/usb-auto.patch"
+printf '%s\n' "$installer" | sha256sum --check
